@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import usePose from "../usePose";
 import { saveSession } from "../storage";
+import { saveSession as saveCloud } from "../saveSession";
 import { speak, textFor } from "../speech";
 import Demo from "./Demo";
 import "./Camera.css";
@@ -305,6 +306,7 @@ function Camera({ exercise, patient, next, onNext }) {
 
   function saveAfter(n) {
     saveSession({ patient, exercise: exercise.name, ...result, painBefore: before, painAfter: n });
+    saveCloud(exercise.name, result.reps, result.score);
     setAfter(n);
   }
 

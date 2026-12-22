@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import usePose from "../usePose";
 import { saveSession } from "../storage";
+if (done) {
+  saveSession({ patient, exercise: `Rhythm (${standing ? "standing" : "sitting"})`, reps: hits, score });
+  saveCloud(`Rhythm (${standing ? "standing" : "sitting"})`, hits, score);
+}
 import startBeat from "../music";
 
 const TIMES = [["30 sec", 30], ["1 min", 60], ["3 min", 180], ["5 min", 300], ["10 min", 600], ["15 min", 900]];
