@@ -113,7 +113,7 @@ function Dance({ patient }) {
     const met = 1.3 + ((standing ? 3.5 : 2.5) - 1.3) * (score / 100);
     const calories = ((met * (Number(weight) || 70) * elapsed) / 3600).toFixed(1);
     const avgShort = short.length ? Math.round(short.reduce((a, b) => a + b, 0) / short.length) : 0;
-    if (done) saveSession({ patient, exercise: `Rhythm (${standing ? "standing" : "sitting"})`, reps: hits, score });
+   
     if (done) {
   saveSession({ patient, exercise: `Rhythm (${standing ? "standing" : "sitting"})`, reps: hits, score });
   saveCloud(`Rhythm (${standing ? "standing" : "sitting"})`, hits, score);
