@@ -1,0 +1,8 @@
+/* bigger action buttons */
+.camera-panel > .primary, .camera-panel > .secondary, .restart, .actions .primary {
+  min-height: 56px; margin: 8px; padding: 16px 36px; font-size: 18px; font-weight: 700; border-radius: 999px; cursor: pointer;
+}
+.camera-panel > .primary, .actions .primary { box-shadow: 0 8px 18px rgba(11, 122, 117, 0.3); }
+.camera-panel > .secondary, .restart { border: 2px solid var(--teal); background: var(--card); color: var(--teal); }
+.camera-panel > button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 16px; }

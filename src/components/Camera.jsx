@@ -3,6 +3,7 @@ import usePose from "../usePose";
 import { saveSession } from "../storage";
 import { speak, textFor } from "../speech";
 import Demo from "./Demo";
+import "./Camera.css";
 
 function getAngle(a, b, c) {
   const rad = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
@@ -295,6 +296,7 @@ function Camera({ exercise, patient, next, onNext }) {
   const target = choices.includes(reps) ? reps : exercise.target;
   const warning = after !== null && (after - before >= 2 || after >= 7);
   const canStart = before !== null && (before < 7 || (before < 10 && agreed));
+  const mirrorAllowed = !["squat", "knee"].includes(exercise.id); // not for standing leg exercises
 
   function choosePain(n) {
     setBefore(n);
@@ -304,6 +306,14 @@ function Camera({ exercise, patient, next, onNext }) {
   function saveAfter(n) {
     saveSession({ patient, exercise: exercise.name, ...result, painBefore: before, painAfter: n });
     setAfter(n);
+  }
+
+  function restart() {
+    setBefore(null); // pain is checked again before every attempt
+    setAgreed(false);
+    setAfter(null);
+    setResult(null);
+    setStage("before");
   }
 
   if (stage === "before")
@@ -335,7 +345,9 @@ function Camera({ exercise, patient, next, onNext }) {
           ))}
         </div>
         <button className="primary" disabled={!canStart} onClick={() => { startedAt.current = performance.now(); setStage("run"); }}>Start exercise</button>
-        <button className="secondary" disabled={!canStart} onClick={() => setStage("mirror")}>Mirror therapy</button>
+        {mirrorAllowed && (
+          <button className="secondary" disabled={!canStart} onClick={() => setStage("mirror")}>Mirror therapy</button>
+        )}
       </div>
     );
 
@@ -360,7 +372,10 @@ function Camera({ exercise, patient, next, onNext }) {
           ) : (
             <>
               <p>Saved to your dashboard.</p>
-              <button className="primary" onClick={onNext}>{next ? `Next: ${next.name}` : "Finish session"}</button>
+              <div className="actions">
+                <button className="restart" onClick={restart}>↻ Restart exercise</button>
+                <button className="primary" onClick={onNext}>{next ? `Next: ${next.name}` : "Finish session"}</button>
+              </div>
             </>
           )}
         </>

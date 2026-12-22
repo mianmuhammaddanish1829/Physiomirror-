@@ -4,7 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "predev": "node -e \"require('fs').cpSync('node_modules/@mediapipe/tasks-vision/wasm','public/wasm',{recursive:true})\"",
     "dev": "vite",
+    "prebuild": "node -e \"require('fs').cpSync('node_modules/@mediapipe/tasks-vision/wasm','public/wasm',{recursive:true})\"",
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview"

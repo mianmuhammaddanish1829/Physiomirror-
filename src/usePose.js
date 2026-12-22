@@ -58,7 +58,11 @@ export default function usePose(onPose) {
       loop();
     }
 
-    start().catch((e) => !stopped && setError("Camera error: " + e.message));
+    start().catch((e) => {
+      console.error("Camera start failed:", e);
+      const reason = e?.message || (e?.target?.src && `could not load ${e.target.src}`) || e?.type || String(e);
+      if (!stopped) setError(`Camera error: ${reason}`);
+    });
 
     return () => {
       stopped = true;

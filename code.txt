@@ -1,0 +1,1251 @@
+﻿
+===== C:\Users\HP\physiomirror\src\components\Camera.jsx =====
+import { useEffect, useRef, useState } from "react";
+import usePose from "../usePose";
+import { saveSession } from "../storage";
+import { speak, textFor } from "../speech";
+import Demo from "./Demo";
+
+function getAngle(a, b, c) {
+  const rad = Math.atan2(c.y - b.y, c.x - b.x) - Math.atan2(a.y - b.y, a.x - b.x);
+  const deg = Math.abs((rad * 180) / Math.PI);
+  return deg > 180 ? 360 - deg : deg;
+}
+
+// true if the person faces the camera and one shoulder is clearly higher than the other
+function shouldersTilted(p) {
+  const l = p[11], r = p[12], hip = p[23];
+  if (l.v < 0.5 || r.v < 0.5 || hip.v < 0.5) return false;
+  const width = Math.abs(l.x - r.x);
+  if (width < Math.abs(hip.y - l.y) * 0.4) return false; // standing sideways
+  return (Math.atan2(Math.abs(l.y - r.y), width) * 180) / Math.PI > 12;
+}
+
+// joints for [left, right]; the angle is measured at the middle joint
+const SETUP = {
+  squat: { sides: [[23, 25, 27], [24, 26, 28]], label: "Knee angle", parts: "hips, knees and ankles", movement: (a) => Math.max(0, 175 - a) },
+  shoulder: { sides: [[23, 11, 13], [24, 12, 14]], label: "Shoulder angle", parts: "hips, shoulders and elbows", movement: (a) => a },
+  elbow: { sides: [[11, 13, 15], [12, 14, 16]], label: "Elbow angle", parts: "shoulder, elbow and hand", movement: (a) => 180 - a },
+  knee: { sides: [[11, 23, 25], [12, 24, 26]], label: "Hip angle", parts: "shoulders, hips and knees", movement: (a) => 180 - a },
+};
+
+function Session({ exercise, lang, onEnd }) {
+  const setup = SETUP[exercise.id] || SETUP.shoulder;
+  const [view, setView] = useState({ angle: null, reps: 0, score: 0, message: "Starting camera..." });
+  const data = useRef({ start: 0, best: null, smooth: null, active: false, peak: 0, scores: [], tip: "", hint: "", said: "", saidAt: 0, over: false, range: 0, cheated: false });
+
+  // say a phrase once, and do not repeat corrections too often
+  function coach(key) {
+    const d = data.current;
+    if (key === d.said && performance.now() - d.saidAt < 6000) return;
+    d.said = key;
+    d.saidAt = performance.now();
+    speak(key, lang);
+  }
+
+  function end() {
+    const d = data.current;
+    d.over = true;
+    const reps = d.scores.length;
+    const score = reps ? Math.round(d.scores.reduce((a, b) => a + b, 0) / reps) : 0;
+    onEnd({ reps, score, range: Math.round(d.best || 0) });
+  }
+
+  const { videoRef, canvasRef, error } = usePose((p) => {
+    const d = data.current;
+    if (d.over) return;
+
+    const seen = p ? setup.sides.filter((s) => s.every((i) => p[i].v > 0.5)) : [];
+    if (!seen.length) {
+      if (d.best === null) d.start = 0;
+      coach("visible");
+      setView((v) => ({ ...v, angle: null, message: `Step back until your ${setup.parts} are visible` }));
+      return "red";
+    }
+
+    // use the side that has moved furthest
+    const measured = seen.map((s) => ({ s, a: getAngle(p[s[0]], p[s[1]], p[s[2]]) }));
+    const main = measured.reduce((x, y) => (setup.movement(y.a) > setup.movement(x.a) ? y : x));
+    d.smooth = d.smooth === null ? main.a : d.smooth * 0.7 + main.a * 0.3;
+    const angle = d.smooth;
+    // movement = how far from the resting position, in degrees
+    const movement = setup.movement(angle);
+    let message;
+    let color = "white";
+
+    if (d.best === null) {
+      // calibration: 3 s to get ready, then 8 s to record the comfortable range
+      if (!d.start) d.start = performance.now();
+      const t = (performance.now() - d.start) / 1000;
+      if (t < 3) {
+        d.peak = 0;
+        coach("ready");
+        message = `Calibration starts in ${Math.ceil(3 - t)}...`;
+      } else if (t < 11) {
+        d.peak = Math.max(d.peak, movement);
+        coach("calibrate");
+        message = `Calibrating: move as far as is comfortable (${Math.ceil(11 - t)} s)`;
+      } else if (d.peak < 30) {
+        d.start = 0;
+        message = "Movement too small. Let's try calibration again.";
+      } else {
+        d.best = d.peak;
+        d.peak = 0;
+        coach("calibrated");
+        message = "Calibration done. Return to the start position.";
+      }
+    } else {
+      // posture tips
+      const left = main.s[0] % 2 === 1;
+      const [shoulder, elbow, wrist, hip] = left ? [11, 13, 15, 23] : [12, 14, 16, 24];
+      const tilt = (from, to) => (Math.abs(Math.atan2(p[to].x - p[from].x, p[from].y - p[to].y)) * 180) / Math.PI;
+      const lean = p[hip].v > 0.5 ? tilt(hip, shoulder) : 0;
+      let fault = "";
+      if (lean > (exercise.id === "squat" ? 45 : 15)) fault = exercise.id === "squat" ? "chest" : "trunk";
+      if (exercise.id === "elbow" && 180 - tilt(shoulder, elbow) > 30) fault = "side";
+      const raising = exercise.id === "abduction" || exercise.id === "scaption";
+      if (raising && movement > 40 && p[wrist].v > 0.5 && getAngle(p[shoulder], p[elbow], p[wrist]) < 140)
+        fault = "elbow";
+
+      // cheat detector: only for arm raises
+      const cheating = setup === SETUP.shoulder && movement > 40 && shouldersTilted(p);
+      if (cheating) d.cheated = true;
+
+      color = fault || cheating ? "red" : "#22c55e";
+      if (fault) {
+        d.tip = fault;
+        coach(fault);
+      }
+
+      if (movement > d.best * 0.4) {
+        d.active = true;
+        d.hint = "";
+      }
+      d.peak = Math.max(d.peak, movement);
+      message = cheating
+        ? "Cheat detected: keep your shoulders level"
+        : textFor(fault || d.tip || d.hint) || (d.active ? "Good, keep going" : "Start your next repetition");
+
+      if (d.active && movement < d.best * 0.25) {
+        const reached = Math.min(100, Math.round((d.peak / d.best) * 100));
+        if (reached >= 70) {
+          d.scores.push(d.tip || d.cheated ? Math.max(0, reached - 15) : reached);
+          speak(d.scores.length, lang);
+        } else {
+          d.hint = "further";
+          coach("further");
+        }
+        d.tip = "";
+        d.cheated = false;
+        d.active = false;
+        d.peak = 0;
+      }
+    }
+
+    const reps = d.scores.length;
+    const score = reps ? Math.round(d.scores.reduce((a, b) => a + b, 0) / reps) : 0;
+    setView({ angle: Math.round(angle), reps, score, message });
+    if (reps >= exercise.target) {
+      coach("complete");
+      end();
+    }
+    return color;
+  });
+
+  return (
+    <div className="camera-panel">
+      <div className="stats">
+        <div><span>{setup.label}</span><strong>{view.angle === null ? "--" : `${view.angle}°`}</strong></div>
+        <div><span>Repetitions</span><strong>{view.reps} / {exercise.target}</strong></div>
+        <div><span>Score</span><strong>{view.score}%</strong></div>
+      </div>
+      <p className="message" role="status">{error || view.message}</p>
+      <div className="video-box">
+        <video ref={videoRef} playsInline muted />
+        <canvas ref={canvasRef} />
+      </div>
+      <button className="secondary" onClick={end}>Stop exercise</button>
+    </div>
+  );
+}
+
+// shows the healthy half of the camera picture and its reflection
+function MirrorTherapy({ onBack }) {
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const [side, setSide] = useState("right");
+  const [error, setError] = useState("");
+  const sideRef = useRef(side);
+
+  useEffect(() => {
+    sideRef.current = side;
+  }, [side]);
+
+  useEffect(() => {
+    let stopped = false;
+    let frame, stream;
+
+    async function start() {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      if (stopped) return stream.getTracks().forEach((t) => t.stop());
+      const video = videoRef.current;
+      video.srcObject = stream;
+      await video.play();
+      if (stopped) return;
+
+      const canvas = canvasRef.current;
+      const { videoWidth: w, videoHeight: h } = video;
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      const half = w / 2;
+
+      function loop() {
+        if (stopped) return;
+        const x = sideRef.current === "right" ? 0 : half;
+        ctx.drawImage(video, x, 0, half, h, x, 0, half, h);
+        ctx.save();
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, x, 0, half, h, x, 0, half, h);
+        ctx.restore();
+        frame = requestAnimationFrame(loop);
+      }
+      loop();
+    }
+
+    start().catch((e) => !stopped && setError("Camera error: " + e.message));
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  return (
+    <div className="camera-panel">
+      <h2>Virtual Mirror Therapy</h2>
+      <p>Sit in the middle. Move your healthy arm slowly and watch both sides move.</p>
+      <p>Which is your healthy arm?</p>
+      <div className="options">
+        {["right", "left"].map((v) => (
+          <button key={v} className={side === v ? "primary" : "secondary"} onClick={() => setSide(v)}>{v === "right" ? "Right" : "Left"}</button>
+        ))}
+      </div>
+      {error && <p className="warning">{error}</p>}
+      <video ref={videoRef} playsInline muted style={{ display: "none" }} />
+      <canvas ref={canvasRef} style={{ width: "100%", transform: "none", borderRadius: 12 }} />
+      <p>A practice aid, not a treatment. Ask your physiotherapist how to use it.</p>
+      <button className="secondary" onClick={onBack}>Back</button>
+    </div>
+  );
+}
+
+// approximate energy used: MET x 3.5 x weight (kg) / 200 per minute
+function ResultCard({ name, id, result, painBefore, painAfter }) {
+  const [weight, setWeight] = useState(70);
+  const met = id === "squat" ? 3.8 : 2.8;
+  const calories = ((met * 3.5 * weight) / 200) * (result.seconds / 60);
+  const rows = [
+    ["Repetitions", result.reps],
+    ["Score", `${result.score}%`],
+    ["Pain before / after", `${painBefore} / ${painAfter}`],
+    ["Calories burned (approx.)", `${calories.toFixed(1)} kcal`],
+  ];
+
+  return (
+    <div style={{ width: "100%", maxWidth: 420, margin: "0 auto", padding: 20, border: "2px solid #0b7a75", borderRadius: 16, background: "#fff" }}>
+      <h3>{name}</h3>
+      {rows.map(([label, value]) => (
+        <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0" }}>
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </div>
+      ))}
+      <label>
+        Your weight (kg):{" "}
+        <input type="number" min="20" max="200" value={weight} onChange={(e) => setWeight(Number(e.target.value))} style={{ width: 80 }} />
+      </label>
+    </div>
+  );
+}
+
+function PainScale({ value, onChange }) {
+  return (
+    <div className="options">
+      {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+        <button key={n} className={value === n ? "primary" : "secondary"} onClick={() => onChange(n)}>{n}</button>
+      ))}
+    </div>
+  );
+}
+
+function Camera({ exercise, patient, next, onNext }) {
+  const [stage, setStage] = useState("before");
+  const [before, setBefore] = useState(null);
+  const [agreed, setAgreed] = useState(false);
+  const [after, setAfter] = useState(null);
+  const [lang, setLang] = useState("en");
+  const [result, setResult] = useState(null);
+  const [reps, setReps] = useState(exercise.target);
+  const startedAt = useRef(0);
+  // with high pain, extra repetitions are not offered
+  const choices = [...new Set([5, 10, 15, 20, exercise.target])]
+    .filter((n) => before < 7 || n <= exercise.target)
+    .sort((a, b) => a - b);
+  const target = choices.includes(reps) ? reps : exercise.target;
+  const warning = after !== null && (after - before >= 2 || after >= 7);
+  const canStart = before !== null && (before < 7 || (before < 10 && agreed));
+
+  function choosePain(n) {
+    setBefore(n);
+    setAgreed(false); // consent must be given again for a new pain level
+  }
+
+  function saveAfter(n) {
+    saveSession({ patient, exercise: exercise.name, ...result, painBefore: before, painAfter: n });
+    setAfter(n);
+  }
+
+  if (stage === "before")
+    return (
+      <div className="camera-panel">
+        <Demo id={exercise.id} />
+        <h2>Pain right now? (0 = none, 10 = worst)</h2>
+        <PainScale value={before} onChange={choosePain} />
+        {before === 10 && <p className="warning">Your pain is high. Please talk to a physiotherapist before exercising.</p>}
+        {before >= 7 && before <= 9 && (
+          <div className="warning">
+            <p>Warning: your pain is high. A physiotherapist's advice is recommended before exercising.</p>
+            <label>
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />{" "}
+              I understand. I will go gently and stop if the pain gets worse.
+            </label>
+          </div>
+        )}
+        <h2>How many repetitions?</h2>
+        <div className="options">
+          {choices.map((n) => (
+            <button key={n} className={target === n ? "primary" : "secondary"} onClick={() => setReps(n)}>{n}</button>
+          ))}
+        </div>
+        <h2>Voice coach</h2>
+        <div className="options">
+          {[["en", "English"], ["ur", "Urdu"], ["off", "Off"]].map(([v, label]) => (
+            <button key={v} className={lang === v ? "primary" : "secondary"} onClick={() => setLang(v)}>{label}</button>
+          ))}
+        </div>
+        <button className="primary" disabled={!canStart} onClick={() => { startedAt.current = performance.now(); setStage("run"); }}>Start exercise</button>
+        <button className="secondary" disabled={!canStart} onClick={() => setStage("mirror")}>Mirror therapy</button>
+      </div>
+    );
+
+  if (stage === "mirror") return <MirrorTherapy onBack={() => setStage("before")} />;
+
+  if (stage === "run")
+    return <Session exercise={{ ...exercise, target }} lang={lang} onEnd={(r) => { setResult({ ...r, seconds: (performance.now() - startedAt.current) / 1000 }); setStage("after"); }} />;
+
+  return (
+    <div className="camera-panel">
+      <h2>{result.reps} repetitions, score {result.score}%</h2>
+      {after === null ? (
+        <>
+          <p>How is your pain now? Choose a number to save this session.</p>
+          <PainScale value={after} onChange={saveAfter} />
+        </>
+      ) : (
+        <>
+          <ResultCard name={exercise.name} id={exercise.id} result={result} painBefore={before} painAfter={after} />
+          {warning ? (
+            <p className="warning">Saved. Your pain is high or has risen. Stop exercising and see a physiotherapist.</p>
+          ) : (
+            <>
+              <p>Saved to your dashboard.</p>
+              <button className="primary" onClick={onNext}>{next ? `Next: ${next.name}` : "Finish session"}</button>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export default Camera;
+
+
+===== C:\Users\HP\physiomirror\src\components\Dance.jsx =====
+import { useEffect, useRef, useState } from "react";
+import usePose from "../usePose";
+import { saveSession } from "../storage";
+import startBeat from "../music";
+
+const TIMES = [["30 sec", 30], ["1 min", 60], ["3 min", 180], ["5 min", 300], ["10 min", 600], ["15 min", 900]];
+const ARMS = ["Left arm up", "Right arm up", "Both arms up", "Arms down"];
+const LEGS = ["Left knee up", "Right knee up", "Feet wide apart"];
+const MOVE_MS = 3000;
+const UP = 80; // shoulder angle needed for "arm up"
+
+// angle of the upper arm away from hanging straight down
+const armAngle = (p, s, e) => (Math.atan2(Math.abs(p[e].x - p[s].x), p[e].y - p[s].y) * 180) / Math.PI;
+const seen = (p, ids) => p && ids.every((i) => p[i].v > 0.5);
+
+// Returns { ok, angle } or null when the needed body parts are not visible
+function check(move, p) {
+  if (ARMS.includes(move)) {
+    if (!seen(p, [11, 12, 13, 14])) return null;
+    const l = armAngle(p, 11, 13);
+    const r = armAngle(p, 12, 14);
+    if (move === "Arms down") return { ok: l < 35 && r < 35 };
+    if (move === "Both arms up") return { ok: l >= UP && r >= UP, angle: Math.min(l, r) };
+    const [active, other] = move === "Left arm up" ? [l, r] : [r, l];
+    return { ok: active >= UP && other < 50, angle: active };
+  }
+  if (!seen(p, [11, 12, 23, 24, 25, 26])) return null;
+  if (move === "Feet wide apart") {
+    if (!seen(p, [27, 28])) return null;
+    return { ok: Math.abs(p[27].x - p[28].x) > 1.6 * Math.abs(p[11].x - p[12].x) };
+  }
+  const [s, h, k] = move === "Left knee up" ? [11, 23, 25] : [12, 24, 26];
+  return { ok: p[k].y - p[h].y < 0.55 * (p[h].y - p[s].y) };
+}
+
+function Game({ seconds, standing, onFinish }) {
+  const [view, setView] = useState({ cue: "Get ready", left: seconds, done: 0, hits: 0, note: "" });
+  const data = useRef({ start: 0, index: -1, move: "", hit: false, best: null, done: 0, hits: 0, short: [], over: false });
+  const moves = standing ? [...ARMS, ...LEGS] : ARMS;
+
+  function closeMove() {
+    const d = data.current;
+    if (!d.move) return;
+    d.done++;
+    if (d.hit) d.hits++;
+    else if (d.best !== null && d.best < UP) d.short.push(UP - d.best);
+    d.move = "";
+  }
+
+  function finish() {
+    const d = data.current;
+    if (d.over) return;
+    d.over = true;
+    const elapsed = d.start ? Math.min(seconds, Math.max(0, (performance.now() - d.start - 5000) / 1000)) : 0;
+    onFinish({ done: d.done, hits: d.hits, short: d.short, elapsed });
+  }
+
+  const { videoRef, canvasRef, error } = usePose((p) => {
+    const d = data.current;
+    if (d.over) return;
+    if (!d.start) d.start = performance.now();
+    const t = performance.now() - d.start - 5000; // 5 s to get into position
+    if (t < 0) return setView((v) => ({ ...v, cue: `Get ready: ${Math.ceil(-t / 1000)}` }));
+
+    const index = Math.floor(t / MOVE_MS);
+    if (index !== d.index || t >= seconds * 1000) {
+      closeMove();
+      if (t >= seconds * 1000) return finish();
+      const options = moves.filter((m) => m !== d.last);
+      d.move = d.last = options[Math.floor(Math.random() * options.length)];
+      d.index = index;
+      d.hit = false;
+      d.best = null;
+    }
+    const result = check(d.move, p);
+    if (result) {
+      if (result.ok) d.hit = true;
+      if (result.angle !== undefined) d.best = Math.max(d.best ?? 0, result.angle);
+    }
+    const note = !result ? "Step back so the camera can see you" : d.hit ? "Matched!" : "";
+    setView({ cue: d.move, left: Math.ceil(seconds - t / 1000), done: d.done, hits: d.hits, note });
+  });
+
+  const playing = !view.cue.startsWith("Get ready");
+  useEffect(() => {
+    if (playing) return startBeat();
+  }, [playing]);
+
+  return (
+    <>
+      <div className="cue" role="status">{error || view.cue}</div>
+      <p>Time left: {Math.floor(view.left / 60)}:{String(view.left % 60).padStart(2, "0")} | Matched: {view.hits} of {view.done} {view.note}</p>
+      <div className="video-box">
+        <video ref={videoRef} playsInline muted />
+        <canvas ref={canvasRef} />
+      </div>
+      <button className="secondary" onClick={() => { closeMove(); finish(); }}>Stop and see results</button>
+    </>
+  );
+}
+
+function Dance({ patient }) {
+  const [seconds, setSeconds] = useState(60);
+  const [standing, setStanding] = useState(false);
+  const [weight, setWeight] = useState(70);
+  const [playing, setPlaying] = useState(false);
+  const [result, setResult] = useState(null);
+
+  function finish({ done, hits, short, elapsed }) {
+    const score = done ? Math.round((hits / done) * 100) : 0;
+    // rough estimate: kcal = MET x body weight x hours, scaled by how many moves were matched
+    const met = 1.3 + ((standing ? 3.5 : 2.5) - 1.3) * (score / 100);
+    const calories = ((met * (Number(weight) || 70) * elapsed) / 3600).toFixed(1);
+    const avgShort = short.length ? Math.round(short.reduce((a, b) => a + b, 0) / short.length) : 0;
+    if (done) saveSession({ patient, exercise: `Rhythm (${standing ? "standing" : "sitting"})`, reps: hits, score });
+    setResult({ done, hits, score, calories, wrong: short.length, avgShort, elapsed: Math.round(elapsed) });
+    setPlaying(false);
+  }
+
+  if (playing) return <div className="camera-panel"><Game seconds={seconds} standing={standing} onFinish={finish} /></div>;
+
+  if (result)
+    return (
+      <div className="camera-panel">
+        <h2>Your results</h2>
+        <div className="stats">
+          <div><span>Moves matched</span><strong>{result.hits} / {result.done}</strong></div>
+          <div><span>Score</span><strong>{result.score}%</strong></div>
+          <div><span>Calories (estimate)</span><strong>{result.calories}</strong></div>
+        </div>
+        <p>Active time: {result.elapsed} seconds</p>
+        <p>{result.wrong ? `Arm angle was too low in ${result.wrong} moves, by about ${result.avgShort}° on average.` : "No low arm angles recorded."}</p>
+        <button className="primary" onClick={() => setResult(null)}>Play again</button>
+      </div>
+    );
+
+  return (
+    <div className="camera-panel">
+      <h2>How long?</h2>
+      <div className="options">
+        {TIMES.map(([label, value]) => (
+          <button key={value} className={seconds === value ? "primary" : "secondary"} onClick={() => setSeconds(value)}>{label}</button>
+        ))}
+      </div>
+      <h2>Your position</h2>
+      <div className="options">
+        <button className={!standing ? "primary" : "secondary"} onClick={() => setStanding(false)}>Sitting (arms only)</button>
+        <button className={standing ? "primary" : "secondary"} onClick={() => setStanding(true)}>Standing (arms and legs)</button>
+      </div>
+      <label htmlFor="weight">Body weight (kg), for the calorie estimate</label>
+      <input id="weight" type="number" min="20" max="250" value={weight} onChange={(e) => setWeight(e.target.value)} />
+      <p>Stop if you feel pain, dizziness or unusual tiredness.</p>
+      <button className="primary" onClick={() => setPlaying(true)}>Start challenge</button>
+    </div>
+  );
+}
+
+export default Dance;
+
+
+===== C:\Users\HP\physiomirror\src\components\Dashboard.jsx =====
+import { useState } from "react";
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
+import { getSessions, clearSessions } from "../storage";
+import downloadReport from "../report";
+
+function Dashboard() {
+  const [all, setSessions] = useState(getSessions);
+  const [chosen, setPatient] = useState("");
+  const [exercise, setExercise] = useState("Deep Squat");
+  const names = [...new Set(all.map((s) => s.patient))];
+  const patient = chosen || names[names.length - 1];
+  const sessions = all.filter((s) => s.patient === patient);
+
+  if (!all.length) return <p>No sessions yet. Complete an exercise to see your progress here.</p>;
+
+  const total = sessions.reduce((sum, s) => sum + s.reps, 0);
+  const average = Math.round(sessions.reduce((sum, s) => sum + s.score, 0) / sessions.length);
+  const chart = sessions.slice(-10).map((s, i) => ({ name: i + 1, score: s.score }));
+
+  const progress = sessions.filter((s) => s.exercise === exercise && s.range > 0).map((s, i) => ({ name: i + 1, range: s.range }));
+
+  return (
+    <>
+      <p>
+        Patient:{" "}
+        <select value={patient} onChange={(e) => setPatient(e.target.value)}>
+          {names.map((n) => <option key={n}>{n}</option>)}
+        </select>{" "}
+        <button className="primary" onClick={() => downloadReport(patient, sessions)}>Download PDF report</button>
+      </p>
+      <div className="stats">
+        <div><span>Sessions</span><strong>{sessions.length}</strong></div>
+        <div><span>Repetitions</span><strong>{total}</strong></div>
+        <div><span>Average score</span><strong>{average}%</strong></div>
+      </div>
+      <ResponsiveContainer width="100%" height={240}>
+        <BarChart data={chart}>
+          <XAxis dataKey="name" />
+          <YAxis domain={[0, 100]} />
+          <Tooltip />
+          <Bar dataKey="score" fill="#0b7a75" />
+        </BarChart>
+      </ResponsiveContainer>
+      <h2>Movement range progress (degrees)</h2>
+      <select value={exercise} onChange={(e) => setExercise(e.target.value)}>
+        {["Deep Squat", "Shoulder Abduction", "Shoulder Scaption", "Elbow Bend", "Standing Knee Raise"].map((n) => <option key={n}>{n}</option>)}
+      </select>
+      {progress.length ? (
+        <ResponsiveContainer width="100%" height={240}>
+          <LineChart data={progress}>
+            <XAxis dataKey="name" />
+            <YAxis />
+            <Tooltip />
+            <Line dataKey="range" stroke="#0b7a75" strokeWidth={3} />
+          </LineChart>
+        </ResponsiveContainer>
+      ) : <p>No sessions for this exercise yet.</p>}
+      <table>
+        <thead><tr><th>Date</th><th>Patient</th><th>Exercise</th><th>Reps</th><th>Score</th></tr></thead>
+        <tbody>
+          {sessions.slice(-10).reverse().map((s) => (
+            <tr key={s.date}>
+              <td>{new Date(s.date).toLocaleString()}</td><td>{s.patient}</td><td>{s.exercise}</td><td>{s.reps}</td><td>{s.score}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button className="secondary" onClick={() => { if (confirm("Delete all session history?")) { clearSessions(); setSessions([]); } }}>
+        Clear history
+      </button>
+    </>
+  );
+}
+
+export default Dashboard;
+
+
+===== C:\Users\HP\physiomirror\src\components\Demo.jsx =====
+const HELP = {
+  squat: "Stand sideways. Bend your hips and knees, then stand up.",
+  abduction: "Face the camera. Raise your arm out to the side, then lower it.",
+  scaption: "Face the camera. Raise your arm about 30° forward of your side, then lower it.",
+  elbow: "Stand or sit sideways. Keep your elbow by your side and bend it, then straighten.",
+  knee: "Stand sideways and hold a support. Lift your knee, then lower it.",
+};
+
+// repeats: start -> end -> start
+const loop = { dur: "3s", repeatCount: "indefinite" };
+const Turn = ({ to, x, y }) => (
+  <animateTransform attributeName="transform" type="rotate" values={`0 ${x} ${y}; ${to} ${x} ${y}; 0 ${x} ${y}`} {...loop} />
+);
+const Move = ({ name, a, b }) => <animate attributeName={name} values={`${a};${b};${a}`} {...loop} />;
+
+function Figure({ id }) {
+  if (id === "squat")
+    return (
+      <>
+        <circle cx="100" cy="25" r="12">
+          <Move name="cx" a="100" b="112" />
+          <Move name="cy" a="25" b="60" />
+        </circle>
+        <polyline points="100,40 100,95 100,132 100,170">
+          <Move name="points" a="100,40 100,95 100,132 100,170" b="108,75 72,125 112,135 100,170" />
+        </polyline>
+      </>
+    );
+
+  return (
+    <>
+      <circle cx="100" cy="25" r="12" />
+      <path d="M100 37 V100" />
+      {id === "knee" ? (
+        <>
+          <path d="M100 100 V170 M100 50 V100" />
+          <g>
+            <Turn to={-80} x={100} y={100} />
+            <path d="M100 100 V135" />
+            <g>
+              <Turn to={80} x={100} y={135} />
+              <path d="M100 135 V170" />
+            </g>
+          </g>
+        </>
+      ) : (
+        <path d="M100 100 L85 170 M100 100 L115 170" />
+      )}
+      {id === "elbow" && (
+        <>
+          <path d="M100 50 V88" />
+          <g>
+            <Turn to={-130} x={100} y={88} />
+            <path d="M100 88 V124" />
+          </g>
+        </>
+      )}
+      {(id === "abduction" || id === "scaption") && (
+        <>
+          <path d="M100 50 L122 110" />
+          <g>
+            <Turn to={id === "abduction" ? 90 : 75} x={100} y={50} />
+            <path d="M100 50 V115" />
+          </g>
+        </>
+      )}
+    </>
+  );
+}
+
+function Demo({ id }) {
+  return (
+    <figure className="demo">
+      <svg viewBox="0 0 200 180" role="img" aria-label={HELP[id]}>
+        <g fill="none" stroke="#0b7a75" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round">
+          <Figure id={id} />
+        </g>
+      </svg>
+      <figcaption>{HELP[id]}</figcaption>
+    </figure>
+  );
+}
+
+export default Demo;
+
+
+===== C:\Users\HP\physiomirror\src\components\PainGate.jsx =====
+export const canStart = (pain, agreed) =>
+  pain !== null && (pain < 7 || (pain < 10 && agreed === pain))
+
+export default function PainGate({ pain, agreed, setAgreed }) {
+  if (pain === null || pain < 7) return null
+  if (pain === 10)
+    return <p role="alert">Your pain is high. Please talk to a physiotherapist before exercising.</p>
+  return (
+    <label role="alert">
+      <input type="checkbox" checked={agreed === pain}
+        onChange={e => setAgreed(e.target.checked ? pain : null)} />
+      Warning: your pain is high. I will go gently and stop if it gets worse.
+    </label>
+  )
+}
+
+===== C:\Users\HP\physiomirror\src\App.css =====
+:root { --ink:#12303a; --muted:#56707a; --bg:#f3f8f8; --card:#fff; --line:#d5e4e5; --teal:#0b7a75; --tint:#e3f4f2; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Segoe UI", system-ui, sans-serif; }
+/* override the default Vite styles */
+#root { width: 100%; max-width: none; margin: 0; border: 0; text-align: left; }
+h1, h2 { color: var(--ink); line-height: 1.2; letter-spacing: normal; margin: 0 0 8px; }
+p { margin: 0 0 12px; color: var(--muted); }
+
+.header { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; padding: 16px 32px; background: var(--ink); color: #fff; }
+.logo { font-size: 20px; font-weight: 700; }
+.container { max-width: 960px; margin: 0 auto; padding: 40px 20px 80px; }
+.container section { margin-bottom: 32px; }
+.welcome h1 { font-size: clamp(30px, 5vw, 44px); }
+h2 { font-size: 22px; }
+
+label { display: block; font-weight: 600; margin-bottom: 8px; }
+input { width: 100%; max-width: 360px; padding: 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+
+.exercise-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; }
+.exercise { display: flex; flex-direction: column; gap: 8px; padding: 20px; text-align: left; background: var(--card); color: var(--ink); border: 2px solid var(--line); border-radius: 12px; cursor: pointer; font: inherit; }
+.exercise:hover { border-color: var(--teal); }
+.exercise.selected { border-color: var(--teal); background: var(--tint); }
+.exercise small { color: var(--muted); }
+.icon { font-size: 30px; }
+
+.primary { padding: 13px 28px; font-size: 16px; font-weight: 600; background: var(--teal); color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+.primary:disabled { opacity: .45; cursor: not-allowed; }
+button:focus-visible, input:focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; }
+
+.session { text-align: center; }
+.camera-panel { max-width: 560px; margin: 20px auto; }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.stats div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.stats span { display: block; color: var(--muted); }
+.stats strong { font-size: 30px; }
+.video-box { position: relative; transform: scaleX(-1); border-radius: 12px; overflow: hidden; }
+.video-box video { display: block; width: 100%; }
+.video-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+.credit { position: fixed; right: 12px; bottom: 12px; padding: 6px 12px; font-size: 12px; background: var(--card); color: var(--muted); border: 1px solid var(--line); border-radius: 20px; }
+.done { padding: 16px; margin-bottom: 12px; background: var(--tint); border: 2px solid var(--teal); border-radius: 12px; }
+nav { display: flex; gap: 8px; }
+nav button, .secondary { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+.exercise:disabled { opacity: .5; cursor: not-allowed; }
+.stats { grid-template-columns: repeat(3, 1fr); }
+.cue { font-size: 32px; font-weight: 700; padding: 16px; margin-bottom: 12px; background: var(--tint); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; margin: 16px 0; background: var(--card); display: block; overflow-x: auto; }
+th, td { padding: 10px; border-bottom: 1px solid var(--line); text-align: left; }
+.options { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 20px; }
+.warning { padding: 12px; background: #fdecea; color: #8a1c12; border-radius: 8px; }
+.demo { margin: 0 0 20px; } .demo svg { width: 200px; max-width: 100%; }
+
+
+===== C:\Users\HP\physiomirror\src\App.jsx =====
+import { useState } from "react";
+import "./App.css";
+import Camera from "./components/Camera";
+import Dance from "./components/Dance";
+import Dashboard from "./components/Dashboard";
+
+const exercises = [
+  { id: "squat", name: "Deep Squat", code: "m01", description: "Lower body movement and knee tracking", camera: "side view", target: 10, icon: "🦵" },
+  { id: "abduction", name: "Shoulder Abduction", code: "m07", description: "Raise your arm out to the side", camera: "front view", target: 10, icon: "🙆" },
+  { id: "scaption", name: "Shoulder Scaption", code: "m10", description: "Raise your arm diagonally forward", camera: "front view", target: 10, icon: "💪" },
+  { id: "elbow", name: "Elbow Bend", description: "Bend and straighten your elbow, no weight", camera: "side view", target: 10, icon: "✊" },
+  { id: "knee", name: "Standing Knee Raise", description: "Lift your knee while holding a support", camera: "side view", target: 10, icon: "🚶" },
+];
+
+function App() {
+  const [patient, setPatient] = useState("");
+  const [screen, setScreen] = useState("home");
+  const [selected, setSelected] = useState(exercises[0]);
+  const next = exercises[exercises.indexOf(selected) + 1];
+
+  function start(exercise) {
+    setSelected(exercise);
+    setScreen("exercise");
+  }
+
+  return (
+    <div className="app">
+      <header className="header">
+        <div className="logo">PhysioMirror AI</div>
+        <nav>
+          <button onClick={() => setScreen("home")}>Exercises</button>
+          <button onClick={() => setScreen("dashboard")}>Dashboard</button>
+        </nav>
+      </header>
+
+      <main className="container">
+        {screen === "home" && (
+          <>
+            <section>
+              <h1>Move better. Recover smarter.</h1>
+              <p>Your camera tracks each movement, calibrates to your range and scores it.</p>
+              <label htmlFor="patient">Patient name</label>
+              <input id="patient" value={patient} placeholder="Enter patient name" onChange={(e) => setPatient(e.target.value)} />
+            </section>
+            <section>
+              <h2>Choose an activity</h2>
+              <div className="exercise-grid">
+                {exercises.map((ex) => (
+                  <button key={ex.id} className="exercise" disabled={!patient.trim()} onClick={() => start(ex)}>
+                    <span className="icon">{ex.icon}</span>
+                    <strong>{ex.name}</strong>
+                    <span>{ex.description}</span>
+                    <small>{ex.camera}, {ex.target} reps{ex.code && ` (UI-PRMD ${ex.code})`}</small>
+                  </button>
+                ))}
+                <button className="exercise" disabled={!patient.trim()} onClick={() => setScreen("dance")}>
+                  <span className="icon">🎵</span>
+                  <strong>Rhythm challenge</strong>
+                  <span>Follow the movements in time</span>
+                  <small>front view, 30 sec to 15 min</small>
+                </button>
+              </div>
+            </section>
+          </>
+        )}
+
+        {screen === "exercise" && (
+          <section className="session">
+            <h1>{selected.name}</h1>
+            <p>{patient}, use a {selected.camera} and keep your body in the frame.</p>
+            <Camera key={selected.id} exercise={selected} patient={patient} next={next}
+              onNext={() => (next ? setSelected(next) : setScreen("dashboard"))} />
+          </section>
+        )}
+
+        {screen === "dance" && (
+          <section className="session">
+            <h1>Rhythm challenge</h1>
+            <Dance patient={patient} />
+          </section>
+        )}
+
+        {screen === "dashboard" && (
+          <section>
+            <h1>Patient dashboard</h1>
+            <Dashboard />
+          </section>
+        )}
+      </main>
+
+      <div className="credit">Developed by Mian Muhammad Danish</div>
+    </div>
+  );
+}
+
+export default App;
+
+
+===== C:\Users\HP\physiomirror\src\cheat.js =====
+export function isCheating(points) {
+  const l = points?.[11], r = points?.[12]
+  if (!l || !r || l.v < 0.5 || r.v < 0.5) return false
+  const tilt = Math.atan2(Math.abs(l.y - r.y), Math.abs(l.x - r.x))
+  return tilt * 180 / Math.PI > 10
+}
+
+===== C:\Users\HP\physiomirror\src\index.css =====
+:root {
+  --text: #6b6375;
+  --text-h: #08060d;
+  --bg: #fff;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #aa3bff;
+  --accent-bg: rgba(170, 59, 255, 0.1);
+  --accent-border: rgba(170, 59, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 18px/145% var(--sans);
+  letter-spacing: 0.18px;
+  color-scheme: light dark;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  @media (max-width: 1024px) {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --bg: #16171d;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  }
+
+  #social .button-icon {
+    filter: invert(1) brightness(2);
+  }
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  width: 1126px;
+  max-width: 100%;
+  margin: 0 auto;
+  text-align: center;
+  border-inline: 1px solid var(--border);
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+h1,
+h2 {
+  font-family: var(--heading);
+  font-weight: 500;
+  color: var(--text-h);
+}
+
+h1 {
+  font-size: 56px;
+  letter-spacing: -1.68px;
+  margin: 32px 0;
+  @media (max-width: 1024px) {
+    font-size: 36px;
+    margin: 20px 0;
+  }
+}
+h2 {
+  font-size: 24px;
+  line-height: 118%;
+  letter-spacing: -0.24px;
+  margin: 0 0 8px;
+  @media (max-width: 1024px) {
+    font-size: 20px;
+  }
+}
+p {
+  margin: 0;
+}
+
+code,
+.counter {
+  font-family: var(--mono);
+  display: inline-flex;
+  border-radius: 4px;
+  color: var(--text-h);
+}
+
+code {
+  font-size: 15px;
+  line-height: 135%;
+  padding: 4px 8px;
+  background: var(--code-bg);
+}
+
+
+===== C:\Users\HP\physiomirror\src\main.jsx =====
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import './index.css'
+import App from './App.jsx'
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+
+
+===== C:\Users\HP\physiomirror\src\music.js =====
+// Plays a fast 160 BPM beat with the Web Audio API. Returns a function that stops it.
+export default function startBeat() {
+  const ctx = new AudioContext();
+  const step = 60 / 160 / 2; // eighth notes, 16 per 3-second move
+  const bass = [110, 110, 131, 110, 147, 110, 165, 147];
+  const lead = [440, 523, 659, 523, 587, 659, 784, 659];
+
+  function tone(freq, time, length, volume, type, endFreq = freq) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, time);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, time + length);
+    gain.gain.setValueAtTime(volume, time);
+    gain.gain.exponentialRampToValueAtTime(0.001, time + length);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(time);
+    osc.stop(time + length);
+  }
+
+  let n = 0;
+  let nextTime = ctx.currentTime + 0.05;
+  const timer = setInterval(() => {
+    while (nextTime < ctx.currentTime + 0.2) {
+      if (n % 2 === 0) tone(150, nextTime, 0.15, 0.5, "sine", 40); // kick drum
+      else tone(8000, nextTime, 0.04, 0.04, "square"); // hi-hat
+      tone(bass[n % 8], nextTime, step, 0.12, "sawtooth");
+      if (n % 16 >= 8) tone(lead[n % 8], nextTime, step, 0.07, "square");
+      nextTime += step;
+      n++;
+    }
+  }, 50);
+  ctx.resume();
+
+  return () => {
+    clearInterval(timer);
+    ctx.close();
+  };
+}
+
+
+===== C:\Users\HP\physiomirror\src\report.js =====
+import { jsPDF } from "jspdf";
+
+export default function downloadReport(patient, sessions) {
+  const doc = new jsPDF();
+  let y = 20;
+  const line = (text, size = 11) => {
+    if (y > 280) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.setFontSize(size);
+    doc.text(text, 14, y);
+    y += size * 0.6;
+  };
+
+  line("PhysioMirror AI - Session report", 18);
+  line(`Patient: ${patient}`, 13);
+  line(`Created: ${new Date().toLocaleString()}`);
+  y += 6;
+  sessions.forEach((s) => {
+    line(`${new Date(s.date).toLocaleString()} - ${s.exercise}`, 12);
+    const range = s.range ? `, calibrated range ${s.range} deg` : "";
+    const pain = s.painBefore !== undefined ? `, pain ${s.painBefore} before / ${s.painAfter} after` : "";
+    line(`Reps ${s.reps}, score ${s.score}%${range}${pain}`);
+    y += 3;
+  });
+  y += 4;
+  line("Camera-based estimates. Not clinically validated and not a medical diagnosis.", 9);
+  doc.save(`physiomirror-${patient.replace(/\W+/g, "-")}.pdf`);
+}
+
+
+===== C:\Users\HP\physiomirror\src\speech.js =====
+const TEXT = {
+  ready: ["Get ready for calibration", "کیلیبریشن کے لیے تیار ہو جائیں"],
+  calibrate: ["Move as far as is comfortable, then return", "جتنا آرام سے ہو سکے حرکت کریں، پھر واپس آئیں"],
+  calibrated: ["Calibration done. Start your repetitions", "کیلیبریشن مکمل۔ اب ورزش شروع کریں"],
+  visible: ["Step back so I can see you", "تھوڑا پیچھے ہٹیں تاکہ کیمرہ آپ کو دیکھ سکے"],
+  chest: ["Keep your chest up", "سینہ اوپر رکھیں"],
+  trunk: ["Keep your trunk upright", "کمر سیدھی رکھیں"],
+  elbow: ["Straighten your elbow", "کہنی سیدھی رکھیں"],
+  side: ["Keep your elbow by your side", "کہنی کو جسم کے ساتھ رکھیں"],
+  further: ["Try to move a little further, if comfortable", "اگر آرام سے ہو سکے تو تھوڑا اور حرکت کریں"],
+  complete: ["Exercise complete. Well done", "ورزش مکمل ہوئی۔ شاباش"],
+};
+
+export const textFor = (key) => TEXT[key]?.[0] ?? "";
+
+// Speaks a phrase (or a number) in English or Urdu. Urdu needs an Urdu voice on the device.
+export function speak(key, lang) {
+  if (lang === "off" || !window.speechSynthesis) return;
+  const urdu = lang === "ur" && speechSynthesis.getVoices().find((v) => v.lang.startsWith("ur"));
+  const phrase = TEXT[key]?.[urdu ? 1 : 0] ?? String(key);
+  const speech = new SpeechSynthesisUtterance(phrase);
+  speech.lang = urdu ? urdu.lang : "en-US";
+  if (urdu) speech.voice = urdu;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(speech);
+}
+
+
+===== C:\Users\HP\physiomirror\src\steps.js =====
+export function createStepCounter() {
+  let count = 0, last = null
+  return points => {
+    const l = points?.[27], r = points?.[28], hip = points?.[23]
+    if (!l || !r || !hip || l.v < 0.5 || r.v < 0.5) return count
+    const limit = Math.abs(l.y - hip.y) * 0.08
+    const diff = l.y - r.y
+    const foot = diff > limit ? 'right' : diff < -limit ? 'left' : null
+    if (foot && foot !== last) { count++; last = foot }
+    return count
+  }
+}
+
+===== C:\Users\HP\physiomirror\src\storage.js =====
+const KEY = "physiomirror-sessions";
+
+export function getSessions() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSession(session) {
+  const record = { ...session, date: new Date().toISOString() };
+  localStorage.setItem(KEY, JSON.stringify([...getSessions(), record]));
+}
+
+export function clearSessions() {
+  localStorage.removeItem(KEY);
+}
+
+
+===== C:\Users\HP\physiomirror\src\usePose.js =====
+import { useEffect, useRef, useState } from "react";
+import { FilesetResolver, PoseLandmarker, DrawingUtils } from "@mediapipe/tasks-vision";
+
+const MODEL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+
+// Starts the webcam and calls onPose(points) for every frame (points is null if nobody is seen)
+export default function usePose(onPose) {
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const callback = useRef(onPose);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    callback.current = onPose;
+  });
+
+  useEffect(() => {
+    let stopped = false;
+    let frame, stream, landmarker;
+
+    async function start() {
+      const vision = await FilesetResolver.forVisionTasks("/wasm");
+      landmarker = await PoseLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: MODEL },
+        runningMode: "VIDEO",
+        numPoses: 1,
+      });
+      if (stopped) return landmarker.close();
+      stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      if (stopped) return stream.getTracks().forEach((t) => t.stop());
+
+      const video = videoRef.current;
+      video.srcObject = stream;
+      await video.play();
+      if (stopped) return;
+
+      const canvas = canvasRef.current;
+      const { videoWidth: w, videoHeight: h } = video;
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      const draw = new DrawingUtils(ctx);
+
+      function loop() {
+        if (stopped) return;
+        const pose = landmarker.detectForVideo(video, performance.now()).landmarks[0];
+        ctx.clearRect(0, 0, w, h);
+        // the callback may return a colour for the skeleton
+        const color =
+          callback.current(pose ? pose.map((p) => ({ x: p.x * w, y: p.y * h, v: p.visibility })) : null) || "white";
+        if (pose) {
+          draw.drawConnectors(pose, PoseLandmarker.POSE_CONNECTIONS, { color });
+          draw.drawLandmarks(pose, { color, radius: 3 });
+        }
+        frame = requestAnimationFrame(loop);
+      }
+      loop();
+    }
+
+    start().catch((e) => !stopped && setError("Camera error: " + e.message));
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      stream?.getTracks().forEach((t) => t.stop());
+      landmarker?.close();
+    };
+  }, []);
+
+  return { videoRef, canvasRef, error };
+}
+
+
+===== C:\Users\HP\physiomirror\package.json =====
+{
+  "name": "physiomirror",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "lint": "oxlint",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "jspdf": "^4.2.1",
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "oxlint": "^1.98.0",
+    "vite": "^8.4.5"
+  }
+}
+
