@@ -10,6 +10,15 @@ function getAngle(a, b, c) {
   return deg > 180 ? 360 - deg : deg;
 }
 
+// true if the person faces the camera and one shoulder is clearly higher than the other
+function shouldersTilted(p) {
+  const l = p[11], r = p[12], hip = p[23];
+  if (l.v < 0.5 || r.v < 0.5 || hip.v < 0.5) return false;
+  const width = Math.abs(l.x - r.x);
+  if (width < Math.abs(hip.y - l.y) * 0.4) return false; // standing sideways
+  return (Math.atan2(Math.abs(l.y - r.y), width) * 180) / Math.PI > 12;
+}
+
 // joints for [left, right]; the angle is measured at the middle joint
 const SETUP = {
   squat: { sides: [[23, 25, 27], [24, 26, 28]], label: "Knee angle", parts: "hips, knees and ankles", movement: (a) => Math.max(0, 175 - a) },
@@ -21,7 +30,7 @@ const SETUP = {
 function Session({ exercise, lang, onEnd }) {
   const setup = SETUP[exercise.id] || SETUP.shoulder;
   const [view, setView] = useState({ angle: null, reps: 0, score: 0, message: "Starting camera..." });
-  const data = useRef({ start: 0, best: null, smooth: null, active: false, peak: 0, scores: [], tip: "", hint: "", said: "", saidAt: 0, over: false, range: 0 });
+  const data = useRef({ start: 0, best: null, smooth: null, active: false, peak: 0, scores: [], tip: "", hint: "", said: "", saidAt: 0, over: false, range: 0, cheated: false });
 
   // say a phrase once, and do not repeat corrections too often
   function coach(key) {
@@ -95,7 +104,12 @@ function Session({ exercise, lang, onEnd }) {
       const raising = exercise.id === "abduction" || exercise.id === "scaption";
       if (raising && movement > 40 && p[wrist].v > 0.5 && getAngle(p[shoulder], p[elbow], p[wrist]) < 140)
         fault = "elbow";
-      color = fault ? "red" : "#22c55e";
+
+      // cheat detector: only for arm raises
+      const cheating = setup === SETUP.shoulder && movement > 40 && shouldersTilted(p);
+      if (cheating) d.cheated = true;
+
+      color = fault || cheating ? "red" : "#22c55e";
       if (fault) {
         d.tip = fault;
         coach(fault);
@@ -106,18 +120,21 @@ function Session({ exercise, lang, onEnd }) {
         d.hint = "";
       }
       d.peak = Math.max(d.peak, movement);
-      message = textFor(fault || d.tip || d.hint) || (d.active ? "Good, keep going" : "Start your next repetition");
+      message = cheating
+        ? "Cheat detected: keep your shoulders level"
+        : textFor(fault || d.tip || d.hint) || (d.active ? "Good, keep going" : "Start your next repetition");
 
       if (d.active && movement < d.best * 0.25) {
         const reached = Math.min(100, Math.round((d.peak / d.best) * 100));
         if (reached >= 70) {
-          d.scores.push(d.tip ? Math.max(0, reached - 15) : reached);
+          d.scores.push(d.tip || d.cheated ? Math.max(0, reached - 15) : reached);
           speak(d.scores.length, lang);
         } else {
           d.hint = "further";
           coach("further");
         }
         d.tip = "";
+        d.cheated = false;
         d.active = false;
         d.peak = 0;
       }
@@ -150,6 +167,46 @@ function Session({ exercise, lang, onEnd }) {
   );
 }
 
+// counts steps while marching on the spot, facing the camera
+function StepSession({ onBack }) {
+  const [steps, setSteps] = useState(0);
+  const [seen, setSeen] = useState(false);
+  const data = useRef({ count: 0, foot: "" });
+
+  const { videoRef, canvasRef, error } = usePose((p) => {
+    const d = data.current;
+    const visible = !!p && [23, 27, 28].every((i) => p[i].v > 0.5);
+    setSeen(visible);
+    if (!visible) return "red";
+
+    const limit = Math.abs(p[27].y - p[23].y) * 0.08;
+    const diff = p[27].y - p[28].y;
+    const foot = diff > limit ? "right" : diff < -limit ? "left" : "";
+    if (foot && foot !== d.foot) {
+      d.foot = foot;
+      d.count += 1;
+      setSteps(d.count);
+    }
+    return "#22c55e";
+  });
+
+  return (
+    <div className="camera-panel">
+      <div className="stats">
+        <div><span>Steps</span><strong>{steps}</strong></div>
+      </div>
+      <p className="message" role="status">
+        {error || (seen ? "March on the spot, facing the camera" : "Step back until your hips and feet are visible")}
+      </p>
+      <div className="video-box">
+        <video ref={videoRef} playsInline muted />
+        <canvas ref={canvasRef} />
+      </div>
+      <button className="secondary" onClick={onBack}>Stop counting</button>
+    </div>
+  );
+}
+
 function PainScale({ value, onChange }) {
   return (
     <div className="options">
@@ -163,10 +220,17 @@ function PainScale({ value, onChange }) {
 function Camera({ exercise, patient, next, onNext }) {
   const [stage, setStage] = useState("before");
   const [before, setBefore] = useState(null);
+  const [agreed, setAgreed] = useState(false);
   const [after, setAfter] = useState(null);
   const [lang, setLang] = useState("en");
   const [result, setResult] = useState(null);
   const warning = after !== null && (after - before >= 2 || after >= 7);
+  const canStart = before !== null && (before < 7 || (before < 10 && agreed));
+
+  function choosePain(n) {
+    setBefore(n);
+    setAgreed(false); // consent must be given again for a new pain level
+  }
 
   function saveAfter(n) {
     saveSession({ patient, exercise: exercise.name, ...result, painBefore: before, painAfter: n });
@@ -178,17 +242,29 @@ function Camera({ exercise, patient, next, onNext }) {
       <div className="camera-panel">
         <Demo id={exercise.id} />
         <h2>Pain right now? (0 = none, 10 = worst)</h2>
-        <PainScale value={before} onChange={setBefore} />
-        {before >= 7 && <p className="warning">Your pain is high. Please talk to a physiotherapist before exercising.</p>}
+        <PainScale value={before} onChange={choosePain} />
+        {before === 10 && <p className="warning">Your pain is high. Please talk to a physiotherapist before exercising.</p>}
+        {before >= 7 && before <= 9 && (
+          <div className="warning">
+            <p>Warning: your pain is high. A physiotherapist's advice is recommended before exercising.</p>
+            <label>
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />{" "}
+              I understand. I will go gently and stop if the pain gets worse.
+            </label>
+          </div>
+        )}
         <h2>Voice coach</h2>
         <div className="options">
           {[["en", "English"], ["ur", "Urdu"], ["off", "Off"]].map(([v, label]) => (
             <button key={v} className={lang === v ? "primary" : "secondary"} onClick={() => setLang(v)}>{label}</button>
           ))}
         </div>
-        <button className="primary" disabled={before === null || before >= 7} onClick={() => setStage("run")}>Start exercise</button>
+        <button className="primary" disabled={!canStart} onClick={() => setStage("run")}>Start exercise</button>
+        <button className="secondary" disabled={!canStart} onClick={() => setStage("steps")}>Count my steps</button>
       </div>
     );
+
+  if (stage === "steps") return <StepSession onBack={() => setStage("before")} />;
 
   if (stage === "run")
     return <Session exercise={exercise} lang={lang} onEnd={(r) => { setResult(r); setStage("after"); }} />;
