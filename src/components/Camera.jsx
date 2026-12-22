@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import usePose from "../usePose";
 import { saveSession } from "../storage";
 import { speak, textFor } from "../speech";
@@ -167,42 +167,104 @@ function Session({ exercise, lang, onEnd }) {
   );
 }
 
-// counts steps while marching on the spot, facing the camera
-function StepSession({ onBack }) {
-  const [steps, setSteps] = useState(0);
-  const [seen, setSeen] = useState(false);
-  const data = useRef({ count: 0, foot: "" });
+// shows the healthy half of the camera picture and its reflection
+function MirrorTherapy({ onBack }) {
+  const videoRef = useRef(null);
+  const canvasRef = useRef(null);
+  const [side, setSide] = useState("right");
+  const [error, setError] = useState("");
+  const sideRef = useRef(side);
 
-  const { videoRef, canvasRef, error } = usePose((p) => {
-    const d = data.current;
-    const visible = !!p && [23, 27, 28].every((i) => p[i].v > 0.5);
-    setSeen(visible);
-    if (!visible) return "red";
+  useEffect(() => {
+    sideRef.current = side;
+  }, [side]);
 
-    const limit = Math.abs(p[27].y - p[23].y) * 0.08;
-    const diff = p[27].y - p[28].y;
-    const foot = diff > limit ? "right" : diff < -limit ? "left" : "";
-    if (foot && foot !== d.foot) {
-      d.foot = foot;
-      d.count += 1;
-      setSteps(d.count);
+  useEffect(() => {
+    let stopped = false;
+    let frame, stream;
+
+    async function start() {
+      stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      if (stopped) return stream.getTracks().forEach((t) => t.stop());
+      const video = videoRef.current;
+      video.srcObject = stream;
+      await video.play();
+      if (stopped) return;
+
+      const canvas = canvasRef.current;
+      const { videoWidth: w, videoHeight: h } = video;
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      const half = w / 2;
+
+      function loop() {
+        if (stopped) return;
+        const x = sideRef.current === "right" ? 0 : half;
+        ctx.drawImage(video, x, 0, half, h, x, 0, half, h);
+        ctx.save();
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, x, 0, half, h, x, 0, half, h);
+        ctx.restore();
+        frame = requestAnimationFrame(loop);
+      }
+      loop();
     }
-    return "#22c55e";
-  });
+
+    start().catch((e) => !stopped && setError("Camera error: " + e.message));
+
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
 
   return (
     <div className="camera-panel">
-      <div className="stats">
-        <div><span>Steps</span><strong>{steps}</strong></div>
+      <h2>Virtual Mirror Therapy</h2>
+      <p>Sit in the middle. Move your healthy arm slowly and watch both sides move.</p>
+      <p>Which is your healthy arm?</p>
+      <div className="options">
+        {["right", "left"].map((v) => (
+          <button key={v} className={side === v ? "primary" : "secondary"} onClick={() => setSide(v)}>{v === "right" ? "Right" : "Left"}</button>
+        ))}
       </div>
-      <p className="message" role="status">
-        {error || (seen ? "March on the spot, facing the camera" : "Step back until your hips and feet are visible")}
-      </p>
-      <div className="video-box">
-        <video ref={videoRef} playsInline muted />
-        <canvas ref={canvasRef} />
-      </div>
-      <button className="secondary" onClick={onBack}>Stop counting</button>
+      {error && <p className="warning">{error}</p>}
+      <video ref={videoRef} playsInline muted style={{ display: "none" }} />
+      <canvas ref={canvasRef} style={{ width: "100%", transform: "none", borderRadius: 12 }} />
+      <p>A practice aid, not a treatment. Ask your physiotherapist how to use it.</p>
+      <button className="secondary" onClick={onBack}>Back</button>
+    </div>
+  );
+}
+
+// approximate energy used: MET x 3.5 x weight (kg) / 200 per minute
+function ResultCard({ name, id, result, painBefore, painAfter }) {
+  const [weight, setWeight] = useState(70);
+  const met = id === "squat" ? 3.8 : 2.8;
+  const calories = ((met * 3.5 * weight) / 200) * (result.seconds / 60);
+  const rows = [
+    ["Repetitions", result.reps],
+    ["Score", `${result.score}%`],
+    ["Pain before / after", `${painBefore} / ${painAfter}`],
+    ["Calories burned (approx.)", `${calories.toFixed(1)} kcal`],
+  ];
+
+  return (
+    <div style={{ width: "100%", maxWidth: 420, margin: "0 auto", padding: 20, border: "2px solid #0b7a75", borderRadius: 16, background: "#fff" }}>
+      <h3>{name}</h3>
+      {rows.map(([label, value]) => (
+        <div key={label} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "8px 0" }}>
+          <span>{label}</span>
+          <strong>{value}</strong>
+        </div>
+      ))}
+      <label>
+        Your weight (kg):{" "}
+        <input type="number" min="20" max="200" value={weight} onChange={(e) => setWeight(Number(e.target.value))} style={{ width: 80 }} />
+      </label>
     </div>
   );
 }
@@ -224,6 +286,13 @@ function Camera({ exercise, patient, next, onNext }) {
   const [after, setAfter] = useState(null);
   const [lang, setLang] = useState("en");
   const [result, setResult] = useState(null);
+  const [reps, setReps] = useState(exercise.target);
+  const startedAt = useRef(0);
+  // with high pain, extra repetitions are not offered
+  const choices = [...new Set([5, 10, 15, 20, exercise.target])]
+    .filter((n) => before < 7 || n <= exercise.target)
+    .sort((a, b) => a - b);
+  const target = choices.includes(reps) ? reps : exercise.target;
   const warning = after !== null && (after - before >= 2 || after >= 7);
   const canStart = before !== null && (before < 7 || (before < 10 && agreed));
 
@@ -253,21 +322,27 @@ function Camera({ exercise, patient, next, onNext }) {
             </label>
           </div>
         )}
+        <h2>How many repetitions?</h2>
+        <div className="options">
+          {choices.map((n) => (
+            <button key={n} className={target === n ? "primary" : "secondary"} onClick={() => setReps(n)}>{n}</button>
+          ))}
+        </div>
         <h2>Voice coach</h2>
         <div className="options">
           {[["en", "English"], ["ur", "Urdu"], ["off", "Off"]].map(([v, label]) => (
             <button key={v} className={lang === v ? "primary" : "secondary"} onClick={() => setLang(v)}>{label}</button>
           ))}
         </div>
-        <button className="primary" disabled={!canStart} onClick={() => setStage("run")}>Start exercise</button>
-        <button className="secondary" disabled={!canStart} onClick={() => setStage("steps")}>Count my steps</button>
+        <button className="primary" disabled={!canStart} onClick={() => { startedAt.current = performance.now(); setStage("run"); }}>Start exercise</button>
+        <button className="secondary" disabled={!canStart} onClick={() => setStage("mirror")}>Mirror therapy</button>
       </div>
     );
 
-  if (stage === "steps") return <StepSession onBack={() => setStage("before")} />;
+  if (stage === "mirror") return <MirrorTherapy onBack={() => setStage("before")} />;
 
   if (stage === "run")
-    return <Session exercise={exercise} lang={lang} onEnd={(r) => { setResult(r); setStage("after"); }} />;
+    return <Session exercise={{ ...exercise, target }} lang={lang} onEnd={(r) => { setResult({ ...r, seconds: (performance.now() - startedAt.current) / 1000 }); setStage("after"); }} />;
 
   return (
     <div className="camera-panel">
@@ -277,12 +352,17 @@ function Camera({ exercise, patient, next, onNext }) {
           <p>How is your pain now? Choose a number to save this session.</p>
           <PainScale value={after} onChange={saveAfter} />
         </>
-      ) : warning ? (
-        <p className="warning">Saved. Your pain is high or has risen. Stop exercising and see a physiotherapist.</p>
       ) : (
         <>
-          <p>Saved to your dashboard.</p>
-          <button className="primary" onClick={onNext}>{next ? `Next: ${next.name}` : "Finish session"}</button>
+          <ResultCard name={exercise.name} id={exercise.id} result={result} painBefore={before} painAfter={after} />
+          {warning ? (
+            <p className="warning">Saved. Your pain is high or has risen. Stop exercising and see a physiotherapist.</p>
+          ) : (
+            <>
+              <p>Saved to your dashboard.</p>
+              <button className="primary" onClick={onNext}>{next ? `Next: ${next.name}` : "Finish session"}</button>
+            </>
+          )}
         </>
       )}
     </div>

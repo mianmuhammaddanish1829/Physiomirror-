@@ -56,7 +56,7 @@ function App() {
                 <button className="exercise" disabled={!patient.trim()} onClick={() => setScreen("dance")}>
                   <span className="icon">🎵</span>
                   <strong>Rhythm challenge</strong>
-                  <span>Follow the arm movements in time</span>
+                  <span>Follow the movements in time</span>
                   <small>front view, 30 sec to 15 min</small>
                 </button>
               </div>
