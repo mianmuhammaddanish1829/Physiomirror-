@@ -3,6 +3,7 @@ import "./App.css";
 import Camera from "./components/Camera";
 import Dance from "./components/Dance";
 import Dashboard from "./components/Dashboard";
+import ConditionExercises from "./conditions/ConditionExercises";
 
 const exercises = [
   { id: "squat", name: "Deep Squat", code: "m01", description: "Lower body movement and knee tracking", camera: "side view", target: 10, icon: "🦵" },
@@ -89,6 +90,7 @@ function App() {
       </main>
 
       <div className="credit">Developed by Mian Muhammad Danish</div>
+      <ConditionExercises />
     </div>
   );
 }

@@ -1,0 +1,13 @@
+.ce-screen{position:fixed;inset:0;z-index:1000;overflow:auto;background:#eef5f3;color:#14302b;text-align:left;font-family:system-ui,sans-serif}
+.ce-page{max-width:640px;margin:0 auto;padding:20px}
+.ce-screen h1{color:#14302b;font-size:2rem;margin:20px 0}
+.ce-screen h2{color:#14302b;font-size:1.25rem;margin:0}
+.ce-screen section{border-top:2px solid #bfd8d2;padding:20px 0}
+.ce-screen button,.ce-launch{background:#0f6b5c;color:#fff;border:0;border-radius:10px;padding:14px 20px;font-size:1rem;cursor:pointer}
+.ce-screen button:disabled{opacity:.45;cursor:default}
+.ce-screen .ce-plain{background:transparent;color:#0f6b5c;border:2px solid #0f6b5c}
+.ce-launch{position:fixed;right:16px;bottom:16px;z-index:999}
+.ce-list{display:grid;gap:10px}
+.ce-list button{text-align:left;font-size:1.15rem}
+.ce-dose{font-weight:600}
+.ce-tracker{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
