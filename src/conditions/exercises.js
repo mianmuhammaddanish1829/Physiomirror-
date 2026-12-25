@@ -1,54 +1,97 @@
-const reps = (name, how, sets = 2, count = 10) => ({ name, how, sets, reps: count });
-const hold = (name, how, seconds = 30, sets = 3) => ({ name, how, sets, seconds });
+const how = {
+  "Seated knee extension": "Sit on a chair. Straighten one knee as far as is comfortable, then lower it.",
+  "Straight leg raise": "Lie down with one knee bent. Keep the other leg straight and lift it to the height of the bent knee.",
+  "Sit to stand": "Stand up from a sturdy chair and sit down slowly.",
+  "Heel slide": "Lie on your back. Slide your heel toward you, then straighten the leg.",
+  "Glute bridge": "Lie on your back, knees bent. Lift your hips, then lower.",
+  "Bird dog": "On hands and knees, reach one arm and the opposite leg out, then swap.",
+  "Hip hinge": "Stand sideways. Keep your back straight, bend forward at the hips, then stand up.",
+  "Gentle neck rotation": "Slowly turn your head to one side as far as is comfortable, return, then do the other side.",
+  "Neck side bend": "Face the camera. Slowly tilt your ear toward your shoulder as far as is comfortable, then return.",
+  "Neck nod": "Stand sideways. Gently look down, then return to level.",
+  "Chin tuck": "Sit sideways to the camera. Draw your chin straight back, then relax.",
+  "Shoulder flexion": "Stand sideways. Raise your arm forward as far as is comfortable.",
+  "Shoulder scaption": "Face the camera. Raise your arm diagonally forward only as far as is comfortable.",
+  "Wall slide": "Stand sideways to the camera, facing a wall. Slide your hand up as far as is comfortable.",
+  "Shoulder abduction": "Face the camera. Raise your arm out to the side as far as is comfortable.",
+  "Table slide": "Sit beside a table and slide your hand forward on a cloth as far as is comfortable.",
+  "Seated sciatic nerve glide": "Sitting, straighten the sore leg while looking up, then bend it while looking down. Move gently.",
+  "Heel raises": "Hold a support, rise onto your toes, then lower slowly.",
+  "Toe raises": "Hold a support. Lift your toes while your heels stay down.",
+  "Knee-to-wall calf stretch": "Stand sideways, facing a wall. Bend your front knee toward the wall, keeping the heel down.",
+  "Single leg balance": "Hold a support. Lift one foot, hold for 5 seconds, then lower.",
+  "Gentle elbow bend": "Stand sideways. Bend and straighten your elbow without any weight.",
+  "Wall push-up": "Stand sideways, hands on a wall. Bend your elbows, then push back.",
+  "Wrist extension": "Sit sideways, forearm on a table, palm down. Lift your hand, then lower slowly.",
+  "Wrist flexion": "Sit sideways, forearm on a table, palm up. Lift your hand, then lower slowly.",
+  "Standing hip abduction": "Face the camera and hold a support. Lift one leg out to the side, then lower.",
+  "Standing hip extension": "Stand sideways and hold a support. Move one straight leg back, then return.",
+  "Standing knee raise": "Stand sideways, hold a support, lift one knee, then lower."
+};
+const plan = {
+  "Knee osteoarthritis": [
+    "Seated knee extension",
+    "Straight leg raise",
+    "Sit to stand",
+    "Heel slide"
+  ],
+  "Low back pain": [
+    "Glute bridge",
+    "Bird dog",
+    "Sit to stand",
+    "Hip hinge"
+  ],
+  "Neck pain": [
+    "Gentle neck rotation",
+    "Neck side bend",
+    "Neck nod",
+    "Chin tuck"
+  ],
+  "Rotator cuff pain": [
+    "Shoulder flexion",
+    "Shoulder scaption",
+    "Wall slide",
+    "Shoulder abduction"
+  ],
+  "Frozen shoulder": [
+    "Shoulder flexion",
+    "Shoulder abduction",
+    "Table slide",
+    "Wall slide"
+  ],
+  "Sciatica": [
+    "Seated sciatic nerve glide",
+    "Glute bridge",
+    "Bird dog",
+    "Heel slide"
+  ],
+  "Plantar fasciitis": [
+    "Heel raises",
+    "Toe raises",
+    "Knee-to-wall calf stretch",
+    "Single leg balance"
+  ],
+  "Ankle sprain": [
+    "Heel raises",
+    "Toe raises",
+    "Single leg balance",
+    "Sit to stand"
+  ],
+  "Tennis or golfer's elbow": [
+    "Gentle elbow bend",
+    "Wall push-up",
+    "Wrist extension",
+    "Wrist flexion"
+  ],
+  "Hip osteoarthritis": [
+    "Sit to stand",
+    "Standing hip abduction",
+    "Standing hip extension",
+    "Standing knee raise"
+  ]
+};
 
-const chinSqueeze = reps("Shoulder blade squeeze", "Sit tall. Gently draw your shoulder blades back and together, then relax.");
-const pelvicTilt = reps("Pelvic tilt", "Lie on your back, knees bent. Tighten your stomach and press your lower back into the floor, then release.");
-const calfStretch = hold("Towel calf stretch", "Sit with your leg straight. Loop a towel around the ball of your foot and pull gently toward you.");
-
-export const conditions = [
-  { name: "Knee osteoarthritis", exercises: [
-    reps("Quad sets", "Sit with your leg straight. Tighten the thigh, pushing the knee down for 5 seconds, then relax."),
-    reps("Straight leg raise", "Lie down with one knee bent. Keep the other leg straight and lift it to the height of the bent knee."),
-    reps("Sit to stand", "Stand up from a sturdy chair and sit down slowly. Use your hands if needed."),
-  ]},
-  { name: "Low back pain", exercises: [
-    pelvicTilt,
-    reps("Glute bridge", "Lie on your back, knees bent. Lift your hips until shoulders, hips and knees line up, then lower."),
-    reps("Bird dog", "On hands and knees, reach one arm and the opposite leg out. Keep your back still, then swap."),
-  ]},
-  { name: "Neck pain", exercises: [
-    reps("Chin tuck", "Looking straight ahead, draw your chin straight back, then relax."),
-    reps("Gentle neck rotation", "Slowly turn your head to one side as far as is comfortable, return, then do the other side."),
-    chinSqueeze,
-  ]},
-  { name: "Rotator cuff pain", exercises: [
-    hold("Isometric external rotation", "Elbow bent at your side, press the back of your wrist gently into a wall without moving.", 10, 5),
-    reps("Side-lying external rotation", "Lie on your good side, top elbow bent against your body. Raise the forearm slowly, then lower."),
-    chinSqueeze,
-  ]},
-  { name: "Frozen shoulder", exercises: [
-    hold("Pendulum", "Lean on a table with your good arm. Let the sore arm hang and swing in small, relaxed circles."),
-    reps("Table slide", "Sit beside a table and slide your hand forward on a cloth as far as is comfortable."),
-    hold("Towel stretch behind back", "Hold a towel behind you, one hand high and one low. Gently pull the sore arm upward.", 20),
-  ]},
-  { name: "Sciatica", exercises: [
-    reps("Seated sciatic nerve glide", "Sitting, straighten the sore leg while looking up, then bend it while looking down. Move gently.", 1),
-    pelvicTilt,
-    hold("Piriformis stretch", "Lie down, cross the sore ankle over the other knee and gently draw that thigh toward you.", 20),
-  ]},
-  { name: "Plantar fasciitis", exercises: [
-    calfStretch,
-    hold("Plantar fascia stretch", "Sitting, pull your toes back toward your shin until you feel the arch stretch."),
-    reps("Heel raises", "Holding a support, rise onto your toes, then lower slowly."),
-  ]},
-  { name: "Ankle sprain", exercises: [
-    reps("Ankle alphabet", "Draw the letters A to Z in the air with your big toe.", 1, 1),
-    calfStretch,
-    hold("Single leg balance", "Stand on the sore leg next to a support. Start only once standing on it is comfortable."),
-  ]},
-  { name: "Tennis or golfer's elbow", exercises: [
-    hold("Wrist extensor stretch", "Arm straight, palm down. Gently bend your wrist down with the other hand.", 20),
-    hold("Wrist flexor stretch", "Arm straight, palm up. Gently bend your wrist down with the other hand.", 20),
-    reps("Slow wrist lowering", "Forearm on a table, holding a light weight. Lift with the other hand, lower slowly. Palm down for tennis elbow, palm up for golfer's elbow."),
-  ]},
-];
+export const conditions = Object.entries(plan).map(([name, list]) => ({
+  name,
+  exercises: list.map((n) => ({ name: n, how: how[n], sets: 1, reps: 10 })),
+}));

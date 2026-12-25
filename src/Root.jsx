@@ -1,27 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import App from './App.jsx'
 import { supabase } from './supabase'
+import './login.css'
 
-const box = { maxWidth: 340, margin: '60px auto', padding: 16, display: 'grid', gap: 12 }
-const field = { padding: 14, fontSize: 16, borderRadius: 8, border: '1px solid #888' }
-const button = { ...field, cursor: 'pointer', fontWeight: 600 }
+const roles = { patient: 'Patient', doctor: 'Doctor' }
 
 export default function Root() {
   const [session, setSession] = useState(null)
   const [guest, setGuest] = useState(false)
+  const [role, setRole] = useState(() => (localStorage.getItem('plan-invite') ? 'patient' : localStorage.getItem('role') || 'patient'))
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [msg, setMsg] = useState('')
-  const signingUp = useRef(false)
+  const busy = useRef(false)
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((_event, s) => {
-      if (signingUp.current) return
-      // purane guest (anonymous) session ko login na samjho
-      setSession(s && !s.user.is_anonymous ? s : null)
+      if (!busy.current) setSession(s && !s.user.is_anonymous ? s : null)
     })
     return () => data.subscription.unsubscribe()
   }, [])
+
+  const choose = (r) => { setRole(r); setMsg(''); localStorage.setItem('role', r) }
 
   const logout = async () => {
     await supabase.auth.signOut()
@@ -29,64 +29,61 @@ export default function Root() {
     setGuest(false)
   }
 
-  const missing = () => {
-    if (email && password.length >= 6) return false
-    setMsg('Email aur kam az kam 6 characters ka password likhein.')
-    return true
-  }
-
-  const login = async () => {
-    if (missing()) return
+  const submit = async (isNew) => {
+    if (!email || password.length < 6) return setMsg('Enter your email and a password of at least 6 characters.')
     setMsg('Please wait...')
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-    setMsg(error ? error.message : '')
-  }
-
-  const signUp = async () => {
-    if (missing()) return
-    setMsg('Please wait...')
-    signingUp.current = true
+    localStorage.setItem('role', role)
+    busy.current = true
     try {
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: { emailRedirectTo: window.location.origin },
-      })
-      if (error) {
-        setMsg(error.message)
-        return
-      }
-      if (data.session) {
+      const { data, error } = isNew
+        ? await supabase.auth.signUp({ email, password, options: { data: { role }, emailRedirectTo: window.location.origin } })
+        : await supabase.auth.signInWithPassword({ email, password })
+      if (error) return setMsg(error.message)
+      if (!data.session) return setMsg('Check your email and click the link, then log in.')
+      const saved = data.user.user_metadata.role
+      if (saved && saved !== role) {
         await supabase.auth.signOut()
-        setMsg('Account ban gaya. Ab Log in karein.')
-      } else {
-        setMsg('Apni email check karein aur link par click karein. Account pehle se hai to Log in karein.')
+        return setMsg(`This is a ${roles[saved]} account. Choose ${roles[saved]} above.`)
       }
+      setMsg('')
+      setSession(data.session)
     } finally {
-      signingUp.current = false
+      busy.current = false
     }
   }
 
   if (session || guest) {
+    const current = guest ? 'patient' : session.user.user_metadata.role || role
     return (
       <>
-        <App />
-        <button onClick={logout} style={{ ...button, position: 'fixed', top: 8, right: 8, zIndex: 1000 }}>
-          {session ? 'Log out' : 'Log in'}
-        </button>
+        <App role={current} />
+        <button className="logout" onClick={logout}>{session ? 'Log out' : 'Log in'}</button>
       </>
     )
   }
 
   return (
-    <div style={box}>
-      <h1>NeuroPhysio</h1>
-      <input style={field} type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
-      <input style={field} type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
-      <button style={button} onClick={login}>Log in</button>
-      <button style={button} onClick={signUp}>Sign up</button>
-      <button style={button} onClick={() => setGuest(true)}>Continue as guest</button>
-      <p>{msg}</p>
+    <div className="login">
+      <div className="login-card">
+        <aside>
+          <h1>NeuroPhysio</h1>
+          <p>Guided physiotherapy exercises with camera feedback.</p>
+        </aside>
+        <form onSubmit={(e) => { e.preventDefault(); submit(false) }}>
+          <div className="tabs">
+            {Object.entries(roles).map(([id, label]) => (
+              <button type="button" key={id} aria-pressed={role === id} onClick={() => choose(id)}>{label}</button>
+            ))}
+          </div>
+          <h2>{roles[role]} login</h2>
+          <input type="email" aria-label="Email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input type="password" aria-label="Password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button className="main">Log in</button>
+          <button type="button" onClick={() => submit(true)}>Create {roles[role].toLowerCase()} account</button>
+          {role === 'patient' && <button type="button" className="link" onClick={() => setGuest(true)}>Continue as guest</button>}
+          <p role="status">{msg}</p>
+        </form>
+      </div>
     </div>
   )
 }

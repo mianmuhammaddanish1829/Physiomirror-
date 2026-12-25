@@ -8,6 +8,8 @@ const TEXT = {
   elbow: ["Straighten your elbow", "کہنی سیدھی رکھیں"],
   side: ["Keep your elbow by your side", "کہنی کو جسم کے ساتھ رکھیں"],
   further: ["Try to move a little further, if comfortable", "اگر آرام سے ہو سکے تو تھوڑا اور حرکت کریں"],
+  knee: ["Keep your knee straight", "گھٹنا سیدھا رکھیں"],
+  slow: ["Move more slowly", "آہستہ حرکت کریں"],
   complete: ["Exercise complete. Well done", "ورزش مکمل ہوئی۔ شاباش"],
 };
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import usePose from "../usePose";
 import { saveSession } from "../storage";
 
+import { saveSession as saveCloud } from "../saveSession";
 import startBeat from "../music";
 
 const TIMES = [["30 sec", 30], ["1 min", 60], ["3 min", 180], ["5 min", 300], ["10 min", 600], ["15 min", 900]];

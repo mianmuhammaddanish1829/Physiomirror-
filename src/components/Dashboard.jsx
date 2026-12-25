@@ -43,7 +43,7 @@ function Dashboard() {
       </ResponsiveContainer>
       <h2>Movement range progress (degrees)</h2>
       <select value={exercise} onChange={(e) => setExercise(e.target.value)}>
-        {["Deep Squat", "Shoulder Abduction", "Shoulder Scaption", "Elbow Bend", "Standing Knee Raise"].map((n) => <option key={n}>{n}</option>)}
+        {[...new Set(["Deep Squat", ...sessions.map((s) => s.exercise)])].map((n) => <option key={n}>{n}</option>)}
       </select>
       {progress.length ? (
         <ResponsiveContainer width="100%" height={240}>

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { FilesetResolver, PoseLandmarker, DrawingUtils } from "@mediapipe/tasks-vision";
+import { FilesetResolver, PoseLandmarker, HandLandmarker, DrawingUtils } from "@mediapipe/tasks-vision";
 
 const MODEL =
-  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+  "/models/pose_landmarker_lite.task";
 
 // Starts the webcam and calls onPose(points) for every frame (points is null if nobody is seen)
-export default function usePose(onPose) {
+export default function usePose(onPose, { hand = false } = {}) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const callback = useRef(onPose);
@@ -17,7 +17,7 @@ export default function usePose(onPose) {
 
   useEffect(() => {
     let stopped = false;
-    let frame, stream, landmarker;
+    let frame, stream, landmarker, hands;
 
     async function start() {
       const vision = await FilesetResolver.forVisionTasks("/wasm");
@@ -25,6 +25,11 @@ export default function usePose(onPose) {
         baseOptions: { modelAssetPath: MODEL },
         runningMode: "VIDEO",
         numPoses: 1,
+      });
+      if (hand) hands = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task" },
+        runningMode: "VIDEO",
+        numHands: 1,
       });
       if (stopped) return landmarker.close();
       stream = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -46,9 +51,16 @@ export default function usePose(onPose) {
         if (stopped) return;
         const pose = landmarker.detectForVideo(video, performance.now()).landmarks[0];
         ctx.clearRect(0, 0, w, h);
+        const points = pose ? pose.map((p) => ({ x: p.x * w, y: p.y * h, v: p.visibility })) : null;
+        if (points && hands) {
+          const found = hands.detectForVideo(video, performance.now()).landmarks[0];
+          for (let i = 0; i < 21; i++)
+            points.push(found ? { x: found[i].x * w, y: found[i].y * h, v: 1 } : { x: 0, y: 0, v: 0 });
+          if (found) draw.drawLandmarks(found, { color: "#6d5bd0", radius: 3 });
+        }
         // the callback may return a colour for the skeleton
         const color =
-          callback.current(pose ? pose.map((p) => ({ x: p.x * w, y: p.y * h, v: p.visibility })) : null) || "white";
+          callback.current(points) || "white";
         if (pose) {
           draw.drawConnectors(pose, PoseLandmarker.POSE_CONNECTIONS, { color });
           draw.drawLandmarks(pose, { color, radius: 3 });
@@ -69,8 +81,9 @@ export default function usePose(onPose) {
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach((t) => t.stop());
       landmarker?.close();
+      hands?.close();
     };
-  }, []);
+  }, [hand]);
 
   return { videoRef, canvasRef, error };
 }

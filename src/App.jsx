@@ -3,7 +3,11 @@ import "./App.css";
 import Camera from "./components/Camera";
 import Dance from "./components/Dance";
 import Dashboard from "./components/Dashboard";
-import ConditionExercises from "./conditions/ConditionExercises";
+import Clinic from "./components/Clinic";
+import Overview from "./components/Overview";
+import "./components/shell.css";
+import { conditions } from "./conditions/exercises";
+import ConditionPage from "./conditions/ConditionExercises";
 
 const exercises = [
   { id: "squat", name: "Deep Squat", code: "m01", description: "Lower body movement and knee tracking", camera: "side view", target: 10, icon: "🦵" },
@@ -13,28 +17,34 @@ const exercises = [
   { id: "knee", name: "Standing Knee Raise", description: "Lift your knee while holding a support", camera: "side view", target: 10, icon: "🚶" },
 ];
 
-function App() {
+function App({ role = "patient" }) {
   const [patient, setPatient] = useState("");
-  const [screen, setScreen] = useState("home");
+  const [screen, setScreen] = useState(() => (localStorage.getItem("plan-invite") ? "clinic" : role === "doctor" ? "clinic" : "overview"));
   const [selected, setSelected] = useState(exercises[0]);
-  const next = exercises[exercises.indexOf(selected) + 1];
+  const [list, setList] = useState(exercises);
+  const [condition, setCondition] = useState(null);
+  const next = list[list.indexOf(selected) + 1];
 
-  function start(exercise) {
+  function start(exercise, from = exercises) {
+    setList(from);
     setSelected(exercise);
     setScreen("exercise");
   }
 
   return (
-    <div className="app">
-      <header className="header">
+    <div className="app shell">
+      <nav className="sidebar">
         <div className="logo">PhysioMirror AI</div>
-        <nav>
-          <button onClick={() => setScreen("home")}>Exercises</button>
-          <button onClick={() => setScreen("dashboard")}>Dashboard</button>
-        </nav>
-      </header>
+        {[["overview", "Dashboard"], ["home", "Live AI Therapy"], ["dashboard", "Progress Reports"], ["clinic", role === "doctor" ? "My Patients" : "My Exercises"]].map(([id, label]) => (
+          <button key={id} className={screen === id ? "active" : ""} onClick={() => setScreen(id)}>{label}</button>
+        ))}
+      </nav>
 
       <main className="container">
+        {screen === "overview" && <Overview onStart={() => setScreen("home")} />}
+
+        {screen === "clinic" && <Clinic role={role} onStart={(ex, from, name) => { setPatient(name); start(ex, from); }} />}
+
         {screen === "home" && (
           <>
             <section>
@@ -65,12 +75,33 @@ function App() {
           </>
         )}
 
+        {screen === "home" && (
+          <section>
+            <h2>Choose your condition</h2>
+            {!patient.trim() && <p>Enter the patient name first.</p>}
+            <div className="exercise-grid">
+              {conditions.map((c) => (
+                <button key={c.name} className="exercise" disabled={!patient.trim()}
+                  onClick={() => { setCondition(c); setScreen("condition"); window.scrollTo(0, 0); }}>
+                  <span className="icon">🩺</span>
+                  <strong>{c.name}</strong>
+                  <span>{c.exercises.length} exercises</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {screen === "condition" && (
+          <ConditionPage condition={condition} onStart={start} onBack={() => setScreen("home")} />
+        )}
+
         {screen === "exercise" && (
           <section className="session">
             <h1>{selected.name}</h1>
             <p>{patient}, use a {selected.camera} and keep your body in the frame.</p>
             <Camera key={selected.id} exercise={selected} patient={patient} next={next}
-              onNext={() => (next ? setSelected(next) : setScreen("dashboard"))} />
+              onNext={() => (next ? setSelected(next) : setScreen(selected.planId ? "clinic" : "dashboard"))} />
           </section>
         )}
 
@@ -83,14 +114,13 @@ function App() {
 
         {screen === "dashboard" && (
           <section>
-            <h1>Patient dashboard</h1>
+            <h1>Progress reports</h1>
             <Dashboard />
           </section>
         )}
       </main>
 
       <div className="credit">Developed by Mian Muhammad Danish</div>
-      <ConditionExercises />
     </div>
   );
 }

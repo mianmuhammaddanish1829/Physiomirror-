@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import usePose from "../usePose";
+import sendMail from "../sendMail";
+import { supabase } from "../supabase";
 import { saveSession } from "../storage";
 import { saveSession as saveCloud } from "../saveSession";
 import { speak, textFor } from "../speech";
@@ -30,7 +32,7 @@ const SETUP = {
 };
 
 function Session({ exercise, lang, onEnd }) {
-  const setup = SETUP[exercise.id] || SETUP.shoulder;
+  const setup = exercise.setup || SETUP[exercise.id] || SETUP.shoulder;
   const [view, setView] = useState({ angle: null, reps: 0, score: 0, message: "Starting camera..." });
   const data = useRef({ start: 0, best: null, smooth: null, active: false, peak: 0, scores: [], tip: "", hint: "", said: "", saidAt: 0, over: false, range: 0, cheated: false });
 
@@ -55,19 +57,22 @@ function Session({ exercise, lang, onEnd }) {
     const d = data.current;
     if (d.over) return;
 
-    const seen = p ? setup.sides.filter((s) => s.every((i) => p[i].v > 0.5)) : [];
+    const seen = p ? setup.sides.filter((s) => s.every((i) => p[i].v > 0.5) &&
+      // the tracked hand must belong to this arm
+      (!setup.hand || Math.hypot(p[33].x - p[s[1]].x, p[33].y - p[s[1]].y) < 80)) : [];
     if (!seen.length) {
       if (d.best === null) d.start = 0;
       coach("visible");
-      setView((v) => ({ ...v, angle: null, message: `Step back until your ${setup.parts} are visible` }));
+      setView((v) => ({ ...v, angle: null, state: "Tracking lost", message: `Step back until your ${setup.parts} are visible` }));
       return "red";
     }
 
     // use the side that has moved furthest
-    const measured = seen.map((s) => ({ s, a: getAngle(p[s[0]], p[s[1]], p[s[2]]) }));
+    const measured = seen.map((s) => ({ s, a: setup.measure ? setup.measure(p, s) : getAngle(p[s[0]], p[s[1]], p[s[2]]) }));
     const main = measured.reduce((x, y) => (setup.movement(y.a) > setup.movement(x.a) ? y : x));
     d.smooth = d.smooth === null ? main.a : d.smooth * 0.7 + main.a * 0.3;
-    const angle = d.smooth;
+    if (setup.fromStart && d.zero === undefined) d.zero = main.a;
+    const angle = setup.fromStart ? Math.max(0, d.zero - d.smooth) : d.smooth;
     // movement = how far from the resting position, in degrees
     const movement = setup.movement(angle);
     let message;
@@ -85,7 +90,7 @@ function Session({ exercise, lang, onEnd }) {
         d.peak = Math.max(d.peak, movement);
         coach("calibrate");
         message = `Calibrating: move as far as is comfortable (${Math.ceil(11 - t)} s)`;
-      } else if (d.peak < 30) {
+      } else if (d.peak < (setup.min || 30)) {
         d.start = 0;
         message = "Movement too small. Let's try calibration again.";
       } else {
@@ -107,6 +112,15 @@ function Session({ exercise, lang, onEnd }) {
       if (raising && movement > 40 && p[wrist].v > 0.5 && getAngle(p[shoulder], p[elbow], p[wrist]) < 140)
         fault = "elbow";
 
+      if (exercise.setup) {
+        const bent = (a, b, c) => [a, b, c].every((i) => p[i].v > 0.5) && getAngle(p[a], p[b], p[c]) < 150;
+        const need = setup.checks || [];
+        fault = "";
+        if (need.includes("knee") && bent(hip, hip + 2, hip + 4)) fault = "knee";
+        if (need.includes("elbow") && movement > 40 && bent(shoulder, elbow, wrist)) fault = "elbow";
+        if (need.includes("trunk") && lean > 20) fault = "trunk";
+      }
+
       // cheat detector: only for arm raises
       const cheating = setup === SETUP.shoulder && movement > 40 && shouldersTilted(p);
       if (cheating) d.cheated = true;
@@ -118,6 +132,7 @@ function Session({ exercise, lang, onEnd }) {
       }
 
       if (movement > d.best * 0.4) {
+        if (!d.active) d.since = performance.now();
         d.active = true;
         d.hint = "";
       }
@@ -128,7 +143,10 @@ function Session({ exercise, lang, onEnd }) {
 
       if (d.active && movement < d.best * 0.25) {
         const reached = Math.min(100, Math.round((d.peak / d.best) * 100));
-        if (reached >= 70) {
+        if (reached >= 70 && performance.now() - d.since < 800) {
+          d.hint = "slow";
+          coach("slow");
+        } else if (reached >= 70) {
           d.scores.push(d.tip || d.cheated ? Math.max(0, reached - 15) : reached);
           speak(d.scores.length, lang);
         } else {
@@ -144,13 +162,14 @@ function Session({ exercise, lang, onEnd }) {
 
     const reps = d.scores.length;
     const score = reps ? Math.round(d.scores.reduce((a, b) => a + b, 0) / reps) : 0;
-    setView({ angle: Math.round(angle), reps, score, message });
+    if (exercise.goal && movement >= exercise.goal) message = "Therapist target reached";
+    setView({ angle: Math.round(angle), reps, score, message, state: color === "red" ? "Correct your position" : "Tracking movement" });
     if (reps >= exercise.target) {
       coach("complete");
       end();
     }
     return color;
-  });
+  }, { hand: !!setup.hand });
 
   return (
     <div className="camera-panel">
@@ -159,12 +178,14 @@ function Session({ exercise, lang, onEnd }) {
         <div><span>Repetitions</span><strong>{view.reps} / {exercise.target}</strong></div>
         <div><span>Score</span><strong>{view.score}%</strong></div>
       </div>
+      <p><strong>{view.state}</strong>{exercise.goal ? ` | Target: ${exercise.goal}°` : ""}</p>
       <p className="message" role="status">{error || view.message}</p>
       <div className="video-box">
         <video ref={videoRef} playsInline muted />
         <canvas ref={canvasRef} />
       </div>
       <button className="secondary" onClick={end}>Stop exercise</button>
+      <button className="secondary warning" onClick={() => { alert("Stop exercising. Rate your pain next, and tell your physiotherapist."); end(); }}>I feel pain, stop</button>
     </div>
   );
 }
@@ -291,13 +312,13 @@ function Camera({ exercise, patient, next, onNext }) {
   const [reps, setReps] = useState(exercise.target);
   const startedAt = useRef(0);
   // with high pain, extra repetitions are not offered
-  const choices = [...new Set([5, 10, 15, 20, exercise.target])]
+  const choices = [...new Set(exercise.planId ? [exercise.target] : [5, 10, 15, 20, exercise.target])]
     .filter((n) => before < 7 || n <= exercise.target)
     .sort((a, b) => a - b);
   const target = choices.includes(reps) ? reps : exercise.target;
   const warning = after !== null && (after - before >= 2 || after >= 7);
   const canStart = before !== null && (before < 7 || (before < 10 && agreed));
-  const mirrorAllowed = !["squat", "knee"].includes(exercise.id); // not for standing leg exercises
+  const mirrorAllowed = ["abduction", "scaption", "elbow"].includes(exercise.id); // arm exercises only
 
   function choosePain(n) {
     setBefore(n);
@@ -306,7 +327,16 @@ function Camera({ exercise, patient, next, onNext }) {
 
   function saveAfter(n) {
     saveSession({ patient, exercise: exercise.name, ...result, painBefore: before, painAfter: n });
-    saveCloud(exercise.name, result.reps, result.score);
+    if (!exercise.planId) saveCloud(exercise.name, result.reps, result.score);
+    if (exercise.planId) {
+      supabase.from("sessions").insert({
+        plan_id: exercise.planId, exercise: exercise.name, reps: result.reps, score: result.score,
+        range: result.range, pain_before: before, pain_after: n,
+      }).select("id").single().then(async ({ data, error }) => {
+        if (error) return alert("Not sent to your doctor: " + error.message);
+        if (!(await sendMail({ sessionId: data.id }))) alert("Result saved for your doctor, but the report email was not sent.");
+      });
+    }
     setAfter(n);
   }
 
@@ -321,7 +351,9 @@ function Camera({ exercise, patient, next, onNext }) {
   if (stage === "before")
     return (
       <div className="camera-panel">
-        <Demo id={exercise.id} />
+        {!exercise.setup && <Demo id={exercise.id} />}
+        {(exercise.setup || exercise.planId) && <p dir="auto">{exercise.description}</p>}
+        {exercise.setup && <p>Camera: {exercise.camera}. Keep your {exercise.setup.parts} in the frame, in good light.</p>}
         <h2>Pain right now? (0 = none, 10 = worst)</h2>
         <PainScale value={before} onChange={choosePain} />
         {before === 10 && <p className="warning">Your pain is high. Please talk to a physiotherapist before exercising.</p>}

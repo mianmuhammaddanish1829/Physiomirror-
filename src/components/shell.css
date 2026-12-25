@@ -1,0 +1,19 @@
+.shell{display:grid;grid-template-columns:220px 1fr;min-height:100vh}
+.sidebar{background:#fff;border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:6px}
+.sidebar .logo{margin:0 8px 16px;color:var(--teal)}
+.sidebar button{text-align:left;padding:12px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;cursor:pointer}
+.sidebar button.active{background:var(--tint);color:var(--teal);font-weight:600}
+.shell .container{width:100%;min-width:0;padding-top:64px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 2px 8px #12303a0d}
+.panel span{display:block;color:var(--muted)}
+.panel strong{font-size:32px}
+.cards,.charts{display:grid;gap:16px;margin:16px 0}
+.cards{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.charts{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+.ce-launch{bottom:56px}
+@media(max-width:700px){
+  .shell{grid-template-columns:minmax(0,1fr);align-content:start}
+  .sidebar{flex-direction:row;overflow-x:auto;border-right:0;border-bottom:1px solid var(--line);padding:56px 8px 8px;white-space:nowrap}
+  .sidebar .logo{display:none}
+  .shell .container{padding-top:20px}
+}
