@@ -54,7 +54,7 @@ export default function Clinic({ role, onStart }) {
   const [days, setDays] = useState(3);
   const [items, setItems] = useState({});
   const [lang, setLang] = useState("en");
-  const [code, setCode] = useState(() => localStorage.getItem("plan-invite"));
+  const [, setCode] = useState(() => localStorage.getItem("plan-invite"));
 
   const load = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -66,12 +66,6 @@ export default function Clinic({ role, onStart }) {
     else setPlans(data);
   }, []);
   useEffect(() => { load(); }, [load]);
-
-  async function join() {
-    const { data, error } = await supabase.rpc("claim_plan", { code });
-    setMessage(error ? error.message : data ? "" : "This link has already been used or is not valid.");
-    if (!error) { localStorage.removeItem("plan-invite"); setCode(null); load(); }
-  }
 
   async function create() {
     const chosen = Object.entries(items).filter(([, v]) => v).map(([n, v]) => ({ name: n, ...v }));
@@ -90,6 +84,12 @@ export default function Clinic({ role, onStart }) {
     if (error) setMessage(error.message); else load();
   }
 
+  async function accept() {
+    const { error } = await supabase.rpc("claim_my_plans");
+    if (error) return setMessage(error.message);
+    localStorage.removeItem("plan-invite"); setCode(null); setMessage(""); load();
+  }
+
   const change = (n, key, value) => setItems({ ...items, [n]: { ...items[n], [key]: Number(value) } });
 
   if (user === undefined) return <p>Loading...</p>;
@@ -97,19 +97,21 @@ export default function Clinic({ role, onStart }) {
 
   const mine = plans.filter((p) => p.patient_id === user.id);
   const patients = plans.filter((p) => p.physio_id === user.id);
+  // assigned to this email but not yet accepted
+  const pending = plans.filter((p) => !p.patient_id && p.physio_id !== user.id);
 
   return (
     <section>
       {message && <p className="warning">{message}</p>}
-      {code && (
+      {pending.length > 0 && (
         <div className="panel">
-          <p>Your physiotherapist invited you. They will see your name, exercise results and pain scores.</p>
-          <p dir="rtl">آپ کا فزیوتھراپسٹ آپ کا نام، ورزش کے نتائج اور درد کا اسکور دیکھ سکے گا۔</p>
-          <button className="primary" onClick={join}>I agree, join</button>
+          <p>Your doctor assigned you exercises. They will see your name, exercise results and pain scores.</p>
+          <p dir="rtl">آپ کا ڈاکٹر آپ کا نام، ورزش کے نتائج اور درد کا اسکور دیکھ سکے گا۔</p>
+          <button className="primary" onClick={accept}>I agree, show my exercises</button>
         </div>
       )}
 
-      {role !== "doctor" && mine.length === 0 && !code && <p>No exercises assigned yet. Open the link in your doctor's email.</p>}
+      {role !== "doctor" && mine.length === 0 && pending.length === 0 && <p>No exercises assigned yet. Log in with the email your doctor used.</p>}
       {role !== "doctor" && mine.length > 0 && (
         <>
           <h1>My exercises</h1>
@@ -140,11 +142,14 @@ export default function Clinic({ role, onStart }) {
         <label htmlFor="plan-email">Patient email</label>
         <input id="plan-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <label>Exercise days per week <input type="number" min="1" max="7" value={days} onChange={(e) => setDays(Number(e.target.value))} /></label>
-        {approved.map((n) => (
+        {conditions.map((c) => (
+          <details key={c.name}>
+            <summary>{c.name}</summary>
+            {c.exercises.map(({ name: n }) => (
           <div key={n}>
             <label>
               <input type="checkbox" style={{ width: "auto" }} checked={!!items[n]}
-                onChange={(e) => setItems({ ...items, [n]: e.target.checked ? { reps: 10, goal: 0 } : null })} /> {n}
+                onChange={(e) => setItems({ ...items, [n]: e.target.checked ? { reps: 10, goal: 0 } : null })} /> {n}{!approved.includes(n) && " (not yet tested)"}
             </label>
             {items[n] && (
               <p>
@@ -153,6 +158,8 @@ export default function Clinic({ role, onStart }) {
               </p>
             )}
           </div>
+            ))}
+          </details>
         ))}
         <button className="primary" onClick={create}>Assign and email patient</button>
       </div>

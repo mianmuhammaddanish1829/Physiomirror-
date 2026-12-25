@@ -6,7 +6,7 @@ import './login.css'
 const roles = { patient: 'Patient', doctor: 'Doctor' }
 
 export default function Root() {
-  const [session, setSession] = useState(null)
+  const [session, setSession] = useState(undefined) // undefined = still checking
   const [guest, setGuest] = useState(false)
   const [role, setRole] = useState(() => (localStorage.getItem('plan-invite') ? 'patient' : localStorage.getItem('role') || 'patient'))
   const [email, setEmail] = useState('')
@@ -51,6 +51,8 @@ export default function Root() {
       busy.current = false
     }
   }
+
+  if (session === undefined) return null
 
   if (session || guest) {
     const current = guest ? 'patient' : session.user.user_metadata.role || role
