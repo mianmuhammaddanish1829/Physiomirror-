@@ -5,7 +5,7 @@ import { supabase } from "../supabase";
 import { saveSession } from "../storage";
 import { saveSession as saveCloud } from "../saveSession";
 import { speak, textFor } from "../speech";
-import Demo from "./Demo";
+import DemoVideo from "./DemoVideo";
 import "./Camera.css";
 
 function getAngle(a, b, c) {
@@ -351,7 +351,7 @@ function Camera({ exercise, patient, next, onNext }) {
   if (stage === "before")
     return (
       <div className="camera-panel">
-        {!exercise.setup && <Demo id={exercise.id} />}
+        <DemoVideo key={exercise.name} name={exercise.name} />
         {(exercise.setup || exercise.planId) && <p dir="auto">{exercise.description}</p>}
         {exercise.setup && <p>Camera: {exercise.camera}. Keep your {exercise.setup.parts} in the frame, in good light.</p>}
         <h2>Pain right now? (0 = none, 10 = worst)</h2>
