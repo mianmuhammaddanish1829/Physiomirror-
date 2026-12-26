@@ -1,0 +1,19 @@
+.portal{position:fixed;inset:0;z-index:1000;display:flex;background:#0d1017;color:#e6e8ee;text-align:left}
+.portal aside{width:280px;flex:none;border-right:1px solid #1e2430;padding:16px;overflow-y:auto}
+.portal .brand{display:flex;align-items:center;gap:10px;font-weight:700;padding-bottom:18px;border-bottom:1px solid #1e2430}
+.portal .brand span{background:#2563eb;border-radius:8px;padding:8px;display:grid}
+.portal .menu{font-size:.75rem;font-weight:700;color:#8b93a5;text-transform:uppercase}
+.portal nav{display:flex;flex-direction:column;gap:4px}
+.portal nav button{display:flex;align-items:center;gap:12px;background:none;border:0;color:inherit;font:inherit;font-weight:600;padding:12px;border-radius:8px;cursor:pointer;text-align:left;white-space:nowrap}
+.portal nav button:hover,.portal nav button.on{background:#1b2230}
+.portal nav button.on{color:#60a5fa}
+.portal main{flex:1;min-width:0;overflow:auto;padding:24px}
+.portal h1,.portal h2,.portal h3,.portal label,.portal p,.portal summary,.portal strong{color:inherit}
+.portal .panel,.portal details{background:#151a24;border:1px solid #252c3a;color:inherit}
+.portal input,.portal select,.portal .chip{background:#0d1017;color:#e6e8ee;border-color:#2c3445}
+.portal .chip[aria-pressed=true],.portal button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.portal .review,.portal .chat p{background:#1e2533}
+.portal .chat p.mine{background:#2563eb}
+.portal .stats{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+.portal .stats b{display:block;font-size:2rem}
+@media(max-width:700px){.portal{flex-direction:column}.portal aside{width:auto;border:0;flex:none}.portal .menu,.portal .brand{display:none}.portal nav{flex-direction:row;overflow-x:auto}.portal main{padding:14px}}

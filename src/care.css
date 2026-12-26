@@ -1,0 +1,26 @@
+.care{--ink:#12303a;--teal:#0b7a75;--soft:#e3f3f1;--line:#d5e5e4;max-width:1100px;margin:0 auto;padding:16px;color:var(--ink);text-align:left}
+.care *{box-sizing:border-box}
+.care h1{margin:0;font-size:2.2rem}
+.care h2{margin:0 0 12px;font-size:1.2rem}
+.care .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px;margin:16px 0}
+.care .row,.care .room,.care .people{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))}
+.care label,.care .lab{display:block;font-weight:600;margin:12px 0 6px}
+.care input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#fff;color:var(--ink)}
+.care button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:10px 16px}
+.care button:focus-visible,.care input:focus-visible{outline:3px solid #f2a93b;outline-offset:2px}
+.care .chips{display:flex;flex-wrap:wrap;gap:8px}
+.care .chips button{border-radius:999px}
+.care .chips button[aria-pressed=true],.care button.main,.care form>button:not([type]){background:var(--teal);border-color:var(--teal);color:#fff}
+.care button.main{margin-top:18px;font-weight:700}
+.care .person{text-align:left;padding:16px}
+.care .person span,.care small{display:block;font-size:.8rem;opacity:.7}
+.care .person.on{background:var(--soft);border-color:var(--teal)}
+.care article{display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.care article>div:last-child{flex:1}
+.care .score{width:52px;height:52px;border-radius:50%;border:5px solid var(--teal);display:grid;place-items:center;font-weight:700}
+.care .review{background:var(--soft);padding:8px 12px;border-radius:10px}
+.care form:not(.card){display:flex;gap:8px;margin-top:8px}
+.care .chat{display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto}
+.care .chat p{margin:0;align-self:flex-start;max-width:80%;background:var(--soft);padding:9px 13px;border-radius:14px}
+.care .chat p.mine{align-self:flex-end;background:var(--teal);color:#fff}
+.care-error{color:#a32020}

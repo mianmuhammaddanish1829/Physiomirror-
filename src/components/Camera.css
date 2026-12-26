@@ -6,3 +6,37 @@
 .camera-panel > .secondary, .restart { border: 2px solid var(--teal); background: var(--card); color: var(--teal); }
 .camera-panel > button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .actions { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 16px; }
+
+/* live sharing badge */
+.video-box {
+  position: relative;
+}
+
+.live-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(220, 38, 38, 0.9);
+  color: #fff;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fff;
+  animation: live-pulse 1.5s infinite;
+}
+
+@keyframes live-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}

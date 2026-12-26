@@ -31,10 +31,20 @@ const SETUP = {
   knee: { sides: [[11, 23, 25], [12, 24, 26]], label: "Hip angle", parts: "shoulders, hips and knees", movement: (a) => 180 - a },
 };
 
-function Session({ exercise, lang, onEnd }) {
+// small red "Live" badge shown over the camera feed while a physio is watching
+function LiveBadge({ physioName }) {
+  return (
+    <div className="live-badge">
+      <span className="live-dot" />
+      Live — {physioName || "your physiotherapist"} watching
+    </div>
+  );
+}
+
+function Session({ exercise, lang, onEnd, liveChannel, physioName }) {
   const setup = exercise.setup || SETUP[exercise.id] || SETUP.shoulder;
   const [view, setView] = useState({ angle: null, reps: 0, score: 0, message: "Starting camera..." });
-  const data = useRef({ start: 0, best: null, smooth: null, active: false, peak: 0, scores: [], tip: "", hint: "", said: "", saidAt: 0, over: false, range: 0, cheated: false });
+  const data = useRef({ start: 0, best: null, smooth: null, active: false, peak: 0, scores: [], tip: "", hint: "", said: "", saidAt: 0, over: false, range: 0, cheated: false, lastSent: 0 });
 
   // say a phrase once, and do not repeat corrections too often
   function coach(key) {
@@ -164,6 +174,21 @@ function Session({ exercise, lang, onEnd }) {
     const score = reps ? Math.round(d.scores.reduce((a, b) => a + b, 0) / reps) : 0;
     if (exercise.goal && movement >= exercise.goal) message = "Therapist target reached";
     setView({ angle: Math.round(angle), reps, score, message, state: color === "red" ? "Correct your position" : "Tracking movement" });
+
+    // live view for the physiotherapist: only sent when a channel was created,
+    // which only happens when the patient has given consent (see Camera() below)
+    if (liveChannel) {
+      const now = performance.now();
+      if (now - d.lastSent > 150) { // about 6-7 updates per second, not every frame
+        d.lastSent = now;
+        liveChannel.send({
+          type: "broadcast",
+          event: "pose",
+          payload: { landmarks: p, reps, score, message, angle: Math.round(angle), exercise: exercise.id },
+        });
+      }
+    }
+
     if (reps >= exercise.target) {
       coach("complete");
       end();
@@ -181,6 +206,7 @@ function Session({ exercise, lang, onEnd }) {
       <p><strong>{view.state}</strong>{exercise.goal ? ` | Target: ${exercise.goal}°` : ""}</p>
       <p className="message" role="status">{error || view.message}</p>
       <div className="video-box">
+        {liveChannel && <LiveBadge physioName={physioName} />}
         <video ref={videoRef} playsInline muted />
         <canvas ref={canvasRef} />
       </div>
@@ -311,6 +337,51 @@ function Camera({ exercise, patient, next, onNext }) {
   const [result, setResult] = useState(null);
   const [reps, setReps] = useState(exercise.target);
   const startedAt = useRef(0);
+  const liveChannel = useRef(null);
+  const [live, setLive] = useState(null); // the subscribed channel, once ready
+  const [planInfo, setPlanInfo] = useState(null); // { live_sharing_consent, physio_name }
+
+  // Fetch the plan's own consent flag and physio name straight from Supabase
+  // (they live on the "plans" row, not on the patient object).
+  useEffect(() => {
+    if (!exercise.planId) {
+      setPlanInfo(null);
+      return;
+    }
+    let cancelled = false;
+    supabase.from("plans").select("live_sharing_consent, physio_name")
+      .eq("id", exercise.planId).single()
+      .then(({ data, error }) => {
+        if (!cancelled && !error) setPlanInfo(data);
+      });
+    return () => { cancelled = true; };
+  }, [exercise.planId]);
+
+  // Only create a live broadcast channel when:
+  //  - this exercise belongs to a real plan (exercise.planId), and
+  //  - that plan's row says the patient consented to live sharing.
+  // Consent is a ONE-TIME setting stored in Supabase (plans.live_sharing_consent),
+  // set from the patient's profile/settings screen, not asked again every session.
+  useEffect(() => {
+    if (!planInfo?.live_sharing_consent || !exercise.planId) {
+      liveChannel.current = null;
+      setLive(null);
+      return;
+    }
+    const ch = supabase.channel(`session:${exercise.planId}`, { config: { private: true } });
+    ch.subscribe((status) => {
+      if (status === "SUBSCRIBED") {
+        liveChannel.current = ch;
+        setLive(ch);
+      }
+    });
+    return () => {
+      supabase.removeChannel(ch);
+      liveChannel.current = null;
+      setLive(null);
+    };
+  }, [planInfo?.live_sharing_consent, exercise.planId]);
+
   // with high pain, extra repetitions are not offered
   const choices = [...new Set(exercise.planId ? [exercise.target] : [5, 10, 15, 20, exercise.target])]
     .filter((n) => before < 7 || n <= exercise.target)
@@ -378,6 +449,9 @@ function Camera({ exercise, patient, next, onNext }) {
             <button key={v} className={lang === v ? "primary" : "secondary"} onClick={() => setLang(v)}>{label}</button>
           ))}
         </div>
+        {planInfo?.live_sharing_consent && exercise.planId && (
+          <p className="message">Your physiotherapist will be able to watch this session live.</p>
+        )}
         <button className="primary" disabled={!canStart} onClick={() => { startedAt.current = performance.now(); setStage("run"); }}>Start exercise</button>
         {mirrorAllowed && (
           <button className="secondary" disabled={!canStart} onClick={() => setStage("mirror")}>Mirror therapy</button>
@@ -388,7 +462,15 @@ function Camera({ exercise, patient, next, onNext }) {
   if (stage === "mirror") return <MirrorTherapy onBack={() => setStage("before")} />;
 
   if (stage === "run")
-    return <Session exercise={{ ...exercise, target }} lang={lang} onEnd={(r) => { setResult({ ...r, seconds: (performance.now() - startedAt.current) / 1000 }); setStage("after"); }} />;
+    return (
+      <Session
+        exercise={{ ...exercise, target }}
+        lang={lang}
+        liveChannel={live}
+        physioName={planInfo?.physio_name}
+        onEnd={(r) => { setResult({ ...r, seconds: (performance.now() - startedAt.current) / 1000 }); setStage("after"); }}
+      />
+    );
 
   return (
     <div className="camera-panel">

@@ -1,0 +1,14 @@
+.clinic h1{margin-bottom:4px}
+.clinic .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.clinic .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.clinic .chip{border:1px solid #cfe3e1;background:#fff;color:#12303a;border-radius:999px;padding:8px 16px;cursor:pointer;font:inherit}
+.clinic .chip[aria-pressed=true]{background:#0b7a75;border-color:#0b7a75;color:#fff}
+.clinic details{border:1px solid #d5e5e4;border-radius:12px;padding:12px;margin:8px 0}
+.clinic summary{cursor:pointer;font-weight:600}
+.clinic .session{border-top:1px solid #d5e5e4;padding:10px 0}
+.clinic .review{background:#e3f3f1;border-radius:10px;padding:8px 12px}
+.clinic .talk{display:flex;gap:8px;margin-top:8px}
+.clinic .talk input{flex:1;min-width:0}
+.clinic .chat{display:flex;flex-direction:column;gap:8px;max-height:320px;overflow-y:auto}
+.clinic .chat p{margin:0;align-self:flex-start;max-width:80%;background:#e3f3f1;padding:8px 12px;border-radius:14px}
+.clinic .chat p.mine{align-self:flex-end;background:#0b7a75;color:#fff}
