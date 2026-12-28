@@ -3,6 +3,9 @@ import App from './App.jsx'
 import { supabase } from './supabase'
 import './login.css'
 import Profile from './Profile.jsx'
+import Landing from './Landing.jsx'
+import DoctorGate from './components/DoctorGate.jsx'
+import AdminPanel from './components/AdminPanel.jsx'
 
 const roles = { patient: 'Patient', doctor: 'Doctor' }
 
@@ -17,6 +20,15 @@ export default function Root() {
   const [signup, setSignup] = useState(false)
   const [info, setInfo] = useState({ first_name: '', last_name: '', phone: '' })
   const [showProfile, setShowProfile] = useState(false)
+  // false = landing page; invite links open the form directly
+  const [authOpen, setAuthOpen] = useState(() => !!localStorage.getItem('plan-invite'))
+
+  const [isAdmin, setIsAdmin] = useState(false)
+
+  useEffect(() => {
+    if (!session) return setIsAdmin(false)
+    supabase.rpc('is_admin').then(({ data }) => setIsAdmin(data === true))
+  }, [session?.user.id])
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((_event, s) => {
@@ -27,7 +39,10 @@ export default function Root() {
 
   const choose = (r) => { setRole(r); setMsg(''); localStorage.setItem('role', r) }
 
+  const openAuth = (r, isNew) => { choose(r); setSignup(isNew); setAuthOpen(true); window.scrollTo(0, 0) }
+
   const logout = async () => {
+    setAuthOpen(false)
     await supabase.auth.signOut()
     setSession(null)
     setGuest(false)
@@ -66,9 +81,12 @@ export default function Root() {
 
   if (session || guest) {
     const current = guest ? 'patient' : session.user.user_metadata.role || role
+    const app = (
+        <App role={current} patientName={[session?.user.user_metadata.first_name, session?.user.user_metadata.last_name].filter(Boolean).join(' ')} />
+    )
     return (
       <>
-        <App role={current} patientName={[session?.user.user_metadata.first_name, session?.user.user_metadata.last_name].filter(Boolean).join(' ')} />
+        {isAdmin ? <AdminPanel /> : session && current === 'doctor' ? <DoctorGate user={session.user}>{app}</DoctorGate> : app}
         {session && current === 'patient' && <button className="profile-btn" onClick={() => setShowProfile(true)}>My profile</button>}
         {session && showProfile && <Profile user={session.user} onClose={() => setShowProfile(false)} />}
         <button className="logout" onClick={logout}>{session ? 'Log out' : 'Log in'}</button>
@@ -76,14 +94,17 @@ export default function Root() {
     )
   }
 
+  if (!authOpen) return <Landing onAuth={openAuth} onGuest={() => setGuest(true)} />
+
   return (
     <div className="login">
       <div className="login-card">
         <aside>
-          <h1>NeuroPhysio</h1>
+          <h1>PhysioMirror AI</h1>
           <p>Guided physiotherapy exercises with camera feedback.</p>
         </aside>
         <form onSubmit={(e) => { e.preventDefault(); submit(signup) }}>
+          <button type="button" className="link" onClick={() => { setAuthOpen(false); setMsg('') }}>Back to home</button>
           <div className="tabs">
             {Object.entries(roles).map(([id, label]) => (
               <button type="button" key={id} aria-pressed={role === id} onClick={() => choose(id)}>{label}</button>

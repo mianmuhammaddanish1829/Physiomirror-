@@ -40,3 +40,8 @@
   0%, 100% { opacity: 1; }
   50% { opacity: 0.3; }
 }
+/* demo and camera side by side while exercising */
+.camera-panel.run { max-width: 960px; }
+.side-by-side { display: grid; grid-template-columns: 1fr 1.3fr; gap: 12px; align-items: start; }
+.side-by-side .video-box { margin: 0; }
+@media (max-width: 760px) { .side-by-side { grid-template-columns: 1fr; } }

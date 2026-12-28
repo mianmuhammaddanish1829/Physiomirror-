@@ -1,0 +1,24 @@
+.lp{--navy:#08304a;--teal:#07808a;--soft:#e8f6f8;background:#f7fcfd;color:var(--navy);text-align:left;line-height:1.5}
+.lp h1,.lp h2,.lp h3{color:var(--navy);margin:0 0 10px}.lp p{margin:0 0 14px;color:#4a6573}
+.lp header,.lp section,.lp footer{padding:40px max(20px,calc((100% - 1120px)/2))}
+.lp header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding-block:14px;background:#fff}
+.lp-logo{display:flex;gap:8px;align-items:center;font-size:22px;font-weight:700;color:var(--navy);text-decoration:none}
+.lp nav{display:flex;flex-wrap:wrap;gap:20px;align-items:center}.lp nav a:not(.lp-btn){color:var(--navy);text-decoration:none}
+.lp .lp-btn{display:inline-block;padding:12px 22px;border-radius:30px;border:2px solid var(--teal);background:var(--teal);color:#fff;font:600 15px system-ui;text-decoration:none;cursor:pointer}
+.lp .lp-btn.outline{background:#fff;color:var(--teal)}
+.lp .lp-hero{display:grid;grid-template-columns:1fr 1.2fr;gap:32px;align-items:center;background:linear-gradient(100deg,#fff 40%,#d4eef4)}
+.lp-hero h1{font-size:clamp(32px,4.5vw,52px);line-height:1.1;letter-spacing:-1px}
+.lp-hero img{width:100%;border-radius:20px}
+.lp .lp-accounts{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.lp-accounts article{padding:28px;border-radius:20px;background:var(--soft);border:1px solid #bfe3e8}
+.lp-accounts article.doctor{background:#e6eef7;border-color:#c3d4e8}
+.lp-accounts article div{display:flex;flex-wrap:wrap;gap:10px}
+.lp .lp-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:24px;background:#fff;text-align:center}
+.lp-features svg{color:var(--teal)}.lp h3{font-size:17px}
+.lp-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;padding:0;list-style-position:inside}
+.lp-steps li{background:#fff;padding:22px;border-radius:16px;border:1px solid #d5e9ec}.lp-steps li::marker{color:var(--teal);font-weight:700}
+.lp-conditions{display:flex;flex-wrap:wrap;gap:10px;padding:0;list-style:none}
+.lp-conditions li{padding:10px 18px;background:var(--soft);border-radius:30px;font-weight:600}
+.lp footer{background:var(--navy);text-align:center}.lp footer h2,.lp footer p{color:#fff}.lp footer p{margin:24px 0 0;font-size:14px}
+.lp :focus-visible{outline:3px solid #f0a500;outline-offset:2px}
+@media(max-width:760px){.lp .lp-hero,.lp .lp-accounts{grid-template-columns:1fr}}

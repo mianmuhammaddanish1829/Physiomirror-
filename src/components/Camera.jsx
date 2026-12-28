@@ -197,7 +197,7 @@ function Session({ exercise, lang, onEnd, liveChannel, physioName }) {
   }, { hand: !!setup.hand });
 
   return (
-    <div className="camera-panel">
+    <div className="camera-panel run">
       <div className="stats">
         <div><span>{setup.label}</span><strong>{view.angle === null ? "--" : `${view.angle}°`}</strong></div>
         <div><span>Repetitions</span><strong>{view.reps} / {exercise.target}</strong></div>
@@ -205,10 +205,15 @@ function Session({ exercise, lang, onEnd, liveChannel, physioName }) {
       </div>
       <p><strong>{view.state}</strong>{exercise.goal ? ` | Target: ${exercise.goal}°` : ""}</p>
       <p className="message" role="status">{error || view.message}</p>
-      <div className="video-box">
-        {liveChannel && <LiveBadge physioName={physioName} />}
-        <video ref={videoRef} playsInline muted />
-        <canvas ref={canvasRef} />
+      <div className="side-by-side">
+        <div>
+          <DemoVideo name={exercise.name} setup={setup} />
+        </div>
+        <div className="video-box">
+          {liveChannel && <LiveBadge physioName={physioName} />}
+          <video ref={videoRef} playsInline muted />
+          <canvas ref={canvasRef} />
+        </div>
       </div>
       <button className="secondary" onClick={end}>Stop exercise</button>
       <button className="secondary warning" onClick={() => { alert("Stop exercising. Rate your pain next, and tell your physiotherapist."); end(); }}>I feel pain, stop</button>
@@ -422,7 +427,7 @@ function Camera({ exercise, patient, next, onNext }) {
   if (stage === "before")
     return (
       <div className="camera-panel">
-        <DemoVideo key={exercise.name} name={exercise.name} />
+        <DemoVideo key={exercise.name} name={exercise.name} setup={exercise.setup || SETUP[exercise.id] || SETUP.shoulder} />
         {(exercise.setup || exercise.planId) && <p dir="auto">{exercise.description}</p>}
         {exercise.setup && <p>Camera: {exercise.camera}. Keep your {exercise.setup.parts} in the frame, in good light.</p>}
         <h2>Pain right now? (0 = none, 10 = worst)</h2>

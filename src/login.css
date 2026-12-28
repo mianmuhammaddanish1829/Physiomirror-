@@ -11,3 +11,8 @@
 .login .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .logout{position:fixed;top:8px;right:8px;z-index:1000;padding:10px 16px;border:0;border-radius:8px;background:#12303a;color:#fff;cursor:pointer}
 @media(max-width:700px){.login-card{grid-template-columns:1fr}.login aside{padding:24px}}
+.gate{width:min(460px,100%);background:#fff;padding:32px;border-radius:20px}
+.gate form{padding:0}.gate input{width:100%}
+.admin{max-width:720px;margin:0 auto;padding:60px 16px;text-align:left}
+.admin article{display:grid;gap:4px;background:#fff;border:1px solid #d5e4e5;border-radius:12px;padding:16px;margin-bottom:12px;color:#12303a}
+.admin div{display:flex;flex-wrap:wrap;gap:8px}.admin button{padding:8px 14px;border-radius:8px;border:1px solid #0b7a75;background:#fff;color:#0b7a75;cursor:pointer}

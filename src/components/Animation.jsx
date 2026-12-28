@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 // Stick-figure demos. h head, n nose, s shoulder, p hip, e/w/f arm, k/a/t leg; capitals = other limb
 const limbs = (o) => ({ ...o, E: o.e, W: o.w, F: o.f, K: o.k, A: o.a, T: o.t });
 const poses = {
@@ -52,29 +53,64 @@ const demos = {
 
 const chains = ["SEWF", "PKAT", "sp", "sewf", "pkat"];
 
-export default function Animation({ name }) {
+// MediaPipe joint numbers -> stick figure joints
+const JOINT = { 11: "s", 12: "s", 13: "e", 14: "e", 15: "w", 16: "w", 23: "p", 24: "p", 25: "k", 26: "k", 27: "a", 28: "a" };
+
+function angleAt(a, b, c) {
+  const deg = Math.abs(((Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(a[1] - b[1], a[0] - b[0])) * 180) / Math.PI);
+  return Math.round(deg > 180 ? 360 - deg : deg);
+}
+
+// 4 s loop: hold start, move, hold end, return
+function useLoop() {
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    let frame;
+    const tick = (now) => {
+      const x = (now % 4000) / 4000;
+      setT(x < 0.1 ? 0 : x < 0.45 ? (x - 0.1) / 0.35 : x < 0.65 ? 1 : 1 - (x - 0.65) / 0.35);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return t;
+}
+
+export default function Animation({ name, setup }) {
+  const t = useLoop();
   const demo = demos[name.toLowerCase()];
   if (!demo) return null;
   const [base, start, end] = demo;
   const from = { ...poses[base], ...start };
   const to = { ...from, ...end };
   from.P = from.p; to.P = to.p; from.S = from.s; to.S = to.s;
-  const anim = (attr, a, b) => (
-    <animate attributeName={attr} values={`${a};${a};${b};${b};${a}`} keyTimes="0;0.1;0.45;0.65;1" dur="4s" repeatCount="indefinite" />
-  );
-  const circle = (joint, r, fill) => (
-    <circle r={r} fill={fill}>{anim("cx", from[joint][0], to[joint][0])}{anim("cy", from[joint][1], to[joint][1])}</circle>
-  );
+  const at = (j) => [0, 1].map((i) => from[j][i] + (to[j][i] - from[j][i]) * t);
+
+  // only show an angle when the camera measures the same three joints
+  const joints = setup && !setup.measure ? setup.sides[0].map((i) => JOINT[i]) : null;
+  const angle = joints?.every(Boolean) ? angleAt(...joints.map(at)) : null;
+  const [x, y] = angle === null ? [0, 0] : at(joints[1]);
+
   return (
-    <svg key={name} viewBox="0 -8 200 186" role="img" aria-label={`Demonstration: ${name}`} style={{ width: "100%", maxWidth: 320 }}>
-      <line x1="0" y1="175" x2="200" y2="175" stroke="#d5e4e5" strokeWidth="3" />
-      {chains.map((c) => (
-        <polyline key={c} fill="none" stroke={c[0] === "S" || c[0] === "P" ? "#9bc7c3" : "#0b7a75"} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round">
-          {anim("points", [...c].map((j) => from[j]).join(" "), [...c].map((j) => to[j]).join(" "))}
-        </polyline>
-      ))}
-      {circle("h", 12, "#0b7a75")}
-      {circle("n", 3, "#f0a500")}
-    </svg>
+    <figure style={{ margin: "0 auto 12px", maxWidth: 320 }}>
+      <svg viewBox="0 -8 200 186" role="img" aria-label={`Demonstration: ${name}`} style={{ width: "100%" }}>
+        <line x1="0" y1="175" x2="200" y2="175" stroke="#d5e4e5" strokeWidth="3" />
+        {chains.map((c) => (
+          <polyline key={c} fill="none" stroke={c[0] === "S" || c[0] === "P" ? "#9bc7c3" : "#0b7a75"} strokeWidth="7" strokeLinecap="round" strokeLinejoin="round"
+            points={[...c].map((j) => at(j).join(",")).join(" ")} />
+        ))}
+        <circle cx={at("h")[0]} cy={at("h")[1]} r="12" fill="#0b7a75" />
+        <circle cx={at("n")[0]} cy={at("n")[1]} r="3" fill="#f0a500" />
+        {angle !== null && (
+          <>
+            <circle cx={x} cy={y} r="6" fill="#f0a500" />
+            <text x={x > 140 ? x - 10 : x + 10} y={y - 8} textAnchor={x > 140 ? "end" : "start"} fontSize="15" fontWeight="700"
+              fill="#12303a" stroke="#fff" strokeWidth="4" paintOrder="stroke">{angle}°</text>
+          </>
+        )}
+      </svg>
+      <figcaption>Demo{angle !== null && `: ${setup.label.toLowerCase()} ${angle}°`}. Move only as far as is comfortable.</figcaption>
+    </figure>
   );
 }
