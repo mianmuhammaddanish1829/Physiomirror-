@@ -22,3 +22,13 @@
 .lp footer{background:var(--navy);text-align:center}.lp footer h2,.lp footer p{color:#fff}.lp footer p{margin:24px 0 0;font-size:14px}
 .lp :focus-visible{outline:3px solid #f0a500;outline-offset:2px}
 @media(max-width:760px){.lp .lp-hero,.lp .lp-accounts{grid-template-columns:1fr}}
+
+/* phones */
+@media(max-width:600px){
+  .lp header,.lp section,.lp footer{padding-block:28px}
+  .lp header{padding-block:12px;justify-content:center}
+  .lp nav{width:100%;justify-content:center;gap:10px 24px}
+  .lp nav .lp-btn,.lp-hero .lp-btn,.lp-accounts .lp-btn{width:100%;text-align:center}
+  .lp-accounts article div{flex-direction:column}
+  .lp .lp-features{grid-template-columns:1fr 1fr;gap:20px 12px}
+}
